@@ -2,9 +2,7 @@
 builder = "railpack"
 
 [deploy]
-startCommand = "npx serve -s dist -l $PORT"
 healthcheckPath = "/"
 
 [environments.production]
-# This will be set to the backend service URL
-VITE_WS_URL = "wss://kalshi-flowboard-backend-production.up.railway.app/ws/stream"
+VITE_WS_URL = "wss://kalshi-flowboard-backend-production-9457.up.railway.app/ws/stream"
