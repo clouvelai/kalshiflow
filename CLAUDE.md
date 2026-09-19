@@ -7,10 +7,12 @@ Project guidance for Claude Code. Focus: Captain agent development on Kalshi pre
 **Kalshi Flow** - A real-time prediction market trading platform with two main products:
 
 1. **Flowboard** (shipped, production) - https://kalshiflow.io/
-   - Live trade tape showing public Kalshi trades in real-time
-   - Hot markets heatmap based on volume and flow direction
-   - Time-series analytics and market insights
-   - WebSocket-driven real-time updates
+ - In-memory only: Kalshi public trades WebSocket, no Postgres/Supabase
+ - Hourly Trading Activity + Top Trades by Volume (last 10 minutes)
+ - No Markets tab / hot-markets grid
+ - WebSocket-driven real-time updates
+ - Railway project `5ae390c2` (`kalshi-flowboard` + `kalshi-flowboard-backend`)
+ - Fallback URL if apex cert is pending: https://kalshi-flowboard-production-298c.up.railway.app/
 
 2. **V3 Trader + Captain** (active development)
    - LLM-powered Captain agent for autonomous trading
@@ -20,7 +22,11 @@ Project guidance for Claude Code. Focus: Captain agent development on Kalshi pre
 
 ## Production
 
-**Live URL**: https://kalshiflow.io/
+**Live URL**: https://kalshiflow.io/  
+**Known-good Railway URL**: https://kalshi-flowboard-production-298c.up.railway.app/  
+Health: `https://kalshi-flowboard-backend-production-9457.up.railway.app/health` (`storage: in-memory`)
+
+Railway project: `5ae390c2-a4c4-47cf-ab83-557529e6492c` (account `clouvel.ai@gmail.com`). Apex DNS: Porkbun ALIAS `@` → `nkgs6b75.up.railway.app` plus TXT `_railway-verify`.
 
 Railway services:
 - `kalshi-flowboard-backend` - Python backend + WebSocket
@@ -32,7 +38,7 @@ Railway services:
 |-------|------------|
 | Backend | Python 3.x + Starlette (ASGI), uv for deps |
 | Frontend | React + Vite + Tailwind, npm for deps |
-| Database | PostgreSQL via Supabase |
+| Database | Flowboard: none (in-memory). Captain/V3: paper trading; KalshiFlow Supabase project was deleted Sep 2026 |
 | LLM Framework | deepagents + LangChain tools + Claude Sonnet |
 | Deployment | Railway (backend + frontend) |
 
@@ -41,19 +47,18 @@ Railway services:
 The core Kalshiflow backend at `backend/src/kalshiflow/`:
 
 ```
-Kalshi WebSocket (public trades) → Backend → PostgreSQL + In-Memory Aggregates
-                                      ↓
-                              Frontend WebSocket
-                                      ↓
-                         Trade Tape + Hot Markets + Charts
+Kalshi WebSocket (public trades) → Backend in-memory aggregator
+ ↓
+ Frontend WebSocket
+ ↓
+ Hourly Trading Activity + Top Trades
 ```
 
 Key modules:
 - `kalshi_client.py` - WebSocket connection to Kalshi with RSA auth
 - `trade_processor.py` - Processes incoming trades, deduplication
-- `aggregator.py` - Hot markets, ticker states, sliding window aggregates
+- `aggregator.py` - Hourly analytics, ticker states, sliding window aggregates
 - `websocket_handler.py` - Frontend WebSocket connections
-- `database.py` - PostgreSQL via Supabase
 
 ## Architecture
 
@@ -103,6 +108,8 @@ Key modules:
 | EventArb Index | `backend/src/kalshiflow_rl/traderv3/single_arb/index.py` |
 | Memory System | `backend/src/kalshiflow_rl/traderv3/single_arb/memory/` |
 | V3 Config | `backend/src/kalshiflow_rl/traderv3/config/environment.py` |
+
+**WIP (unfinished agent-first rewrite, Sep 2026):** `traderv3/app.py` now boots Captain via `agent/`, `state/`, `memory/`, `server/` instead of the single-arb coordinator. Old `single_arb/` code is still on disk. Resume from `backend/src/kalshiflow_rl/traderv3/app.py` and `./scripts/run-captain.sh`. New tests: `tests/traderv3/test_*_new.py`, `test_decisions.py`, `test_learnings.py`, `test_markets.py`, `test_portfolio.py`.
 
 ## Quick Commands
 

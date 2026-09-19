@@ -1,6 +1,6 @@
 # Supabase Production DB Status & Cleanup
 
-Check the production Supabase database health and optionally run aggressive backlog cleanup on the `trades` table.
+**Obsolete (Sep 2026):** The KalshiFlow Supabase project `fnsbruyvocdefnhzjiyk` was deleted. Flowboard is in-memory and does not use Postgres. Do not run this against Ardoise or portfolio. Kept only as historical notes.
 
 ## What This Does
 
