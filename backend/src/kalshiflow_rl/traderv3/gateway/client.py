@@ -145,7 +145,11 @@ class KalshiGateway:
         """
         if self._ws is None:
             def auth_headers():
-                headers = self._auth.rest_headers("GET", "/ws/v2")
+                # WS auth signs path "/trade-api/ws/v2" (not /trade-api/v2/ws/v2).
+                # Use the raw auth object directly instead of rest_headers()
+                # which prepends the REST base path.
+                headers = self._auth._auth.create_auth_headers("GET", "/trade-api/ws/v2")
+                headers.pop("Content-Type", None)
                 return headers
 
             self._ws = WSMultiplexer(

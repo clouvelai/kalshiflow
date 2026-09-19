@@ -1,1 +1,1 @@
-"""V3 Trader package."""
+"""V3 Trader package — Agent-First Architecture."""

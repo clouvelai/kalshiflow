@@ -46,10 +46,8 @@ source "$ENV_FILE"
 set +a
 export ENVIRONMENT="${ENVIRONMENT}"
 
-# Force-enable Captain + Sniper
-export V3_SINGLE_ARB_ENABLED=true
-export V3_SINGLE_ARB_CAPTAIN_ENABLED=true
-export V3_SNIPER_ENABLED=true
+# V3 agent-first architecture: Captain is always enabled
+# Legacy single_arb/sniper flags no longer needed
 
 # Safety: paper mode must use demo API
 if [ "$ENVIRONMENT" = "paper" ]; then
@@ -85,10 +83,7 @@ if [ -z "$ANTHROPIC_API_KEY" ]; then
     exit 1
 fi
 
-if [ -z "$GOOGLE_API_KEY" ]; then
-    echo -e "${RED}[$(ts)] Error: Missing GOOGLE_API_KEY (required for mentions rule parsing)${NC}"
-    exit 1
-fi
+# GOOGLE_API_KEY no longer required (mentions system removed in V2 rewrite)
 
 # Hybrid Data Mode: load prod private key from file if configured
 if [ "$V3_HYBRID_DATA_MODE" = "true" ]; then
@@ -175,7 +170,7 @@ for i in $(seq 1 45); do
 import sys, json
 try:
     d = json.load(sys.stdin)
-    c = d.get('components', {}).get('single_arb_coordinator', {}).get('captain', {})
+    c = d.get('captain', {})
     print(c.get('running', False))
 except: print('False')
 " 2>/dev/null || echo "False")
@@ -185,7 +180,7 @@ except: print('False')
 import sys, json
 try:
     d = json.load(sys.stdin)
-    print(d.get('components', {}).get('single_arb_coordinator', {}).get('events', 0))
+    print(d.get('markets', {}).get('event_count', 0))
 except: print(0)
 " 2>/dev/null || echo "0")
         echo -e "${GREEN}${BOLD}[$(ts)] Captain running! (events=$EVENTS)${NC}"
@@ -214,7 +209,7 @@ echo ""
 # Tail Captain-relevant logs
 TAIL_PID=""
 if [ -f "$LOG_FILE" ]; then
-    tail -f "$LOG_FILE" | grep --line-buffered -E "CAPTAIN|CYCLE|DEFERRED_INIT|ARB_OPPORTUNITY|ERROR|SNIPER|Early bird|MARKET_ACTIVATED|early_bird" &
+    tail -f "$LOG_FILE" | grep --line-buffered -E "CAPTAIN|CYCLE|DECISION|ERROR|Discovery|agent.captain" &
     TAIL_PID=$!
 fi
 
