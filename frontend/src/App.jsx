@@ -5,7 +5,6 @@ import Layout from './components/Layout';
 import UnifiedAnalytics from './components/UnifiedAnalytics';
 import TopTradesList from './components/TopTradesList';
 import FAQ from './components/FAQ';
-import { ArbDashboard } from './components/arb';
 
 const MainDashboard = () => {
   const {
@@ -53,18 +52,6 @@ function App() {
               <MainDashboard />
             </TradeProvider>
           } 
-        />
-        <Route
-          path="/v3-trader"
-          element={<ArbDashboard />}
-        />
-        <Route
-          path="/v3"
-          element={<ArbDashboard />}
-        />
-        <Route
-          path="/arb"
-          element={<ArbDashboard />}
         />
       </Routes>
     </Router>
