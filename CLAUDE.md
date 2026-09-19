@@ -12,7 +12,7 @@ Project guidance for Claude Code. Focus: Captain agent development on Kalshi pre
  - No Markets tab / hot-markets grid
  - WebSocket-driven real-time updates
  - Railway project `5ae390c2` (`kalshi-flowboard` + `kalshi-flowboard-backend`)
- - Fallback URL if apex cert is pending: https://kalshi-flowboard-production-298c.up.railway.app/
+ - Railway URL: https://kalshi-flowboard-production-298c.up.railway.app/
 
 2. **V3 Trader + Captain** (active development)
    - LLM-powered Captain agent for autonomous trading
