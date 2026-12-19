@@ -55,3 +55,20 @@ response. The daily loop does not change these without the owner's yes.
 
 Dates in `src/placard/events.py` come from the Federal Reserve FOMC calendar and the BLS release
 schedule. Refresh them from those pages; never type dates from memory.
+
+## Domain and brand
+
+The site runs on kalshiflow.io for now. Only the address carries that name: the brand, copy,
+metadata, API and rate card are all Placard. The footer and `llms.txt` carry one line saying the
+site is not affiliated with Kalshi. A new domain, with a redirect from kalshiflow.io, comes later.
+
+## Going live (only on the owner's yes)
+
+1. In Railway, add a service from this repo with root directory `placard/` (it uses `railway.toml` here).
+2. Set `PLACARD_BASE_URL=https://kalshiflow.io`, `PLACARD_ADMIN_TOKEN` (a long random value),
+   `PLACARD_DATA_DIR=/data`, and mount a volume at `/data`.
+3. Move the kalshiflow.io custom domain from the old `kalshi-flowboard` service to this one, so the
+   existing Porkbun ALIAS keeps working; update the TXT verification record if Railway asks.
+4. Check `/health`, `/`, `/llms.txt` and `/api/v1/events` on the domain.
+5. Remove the old `kalshi-flowboard` and `kalshi-flowboard-backend` services, and rotate the Kalshi
+   API key they used.
