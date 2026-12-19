@@ -149,7 +149,9 @@ class Store:
             return
         self._record({"type": "page_view", "ts": _now(), "path": path_group(path), "agent": cls})
 
-    def record_quote(self, quote: dict) -> None:
+    def record_quote(self, quote: dict, user_agent: str = "") -> None:
+        if agent_class(user_agent) == "self":
+            return
         self._record({"type": "quote", "ts": _now(), "placement_id": quote["placement_id"],
                       "total_usd": quote["total_usd"]})
 
@@ -168,6 +170,10 @@ class Store:
         }
         self._record({"type": "booking_created", "ts": booking["created_at"], "booking": booking})
         return booking
+
+    def tx_used(self, tx_hash: str) -> bool:
+        ref = f"base:{tx_hash.lower()}"
+        return any(b.get("payment_ref", "").lower() == ref for b in self.bookings.values())
 
     def activate_booking(self, booking_id: str, payment_ref: str) -> dict | None:
         if booking_id not in self.bookings:

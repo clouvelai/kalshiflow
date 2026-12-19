@@ -10,6 +10,7 @@ from typing import Iterable
 
 from .ads import MAX_BODY, MAX_HEADLINE, MIN_BOOKING_USD, PLACEMENTS, UNIT_LABEL, Placement
 from .config import Settings
+from .payments import BASE_CHAIN_ID, USDC_BASE
 from .events import BLS_SCHEDULE_SOURCE, FED_SOURCE, Event
 
 NON_AFFILIATION = (
@@ -50,6 +51,19 @@ footer{color:var(--muted);font-size:13px;padding:32px 0 48px;border-top:1px soli
 
 def _money(v: float) -> str:
     return f"${v:,.2f}" if v % 1 else f"${v:,.0f}"
+
+
+def _pay_html(settings: Settings) -> str:
+    parts = []
+    if settings.x402_pay_to:
+        parts.append(f"USDC on Base to <code>{escape(settings.x402_pay_to)}</code>, verified on-chain and activated "
+                     "automatically")
+    if settings.invoice_email:
+        parts.append(f'an invoice from <a href="mailto:{escape(settings.invoice_email)}">'
+                     f"{escape(settings.invoice_email)}</a>")
+    if not parts:
+        return '<p class="lead">Payments open soon; bookings are held at no charge.</p>'
+    return f'<p class="lead">Pay with {" or ".join(parts)}.</p>'
 
 
 def _ad_card(ad: dict | None) -> str:
@@ -199,6 +213,7 @@ def home(settings: Settings, stats: dict, upcoming: list[Event], placements: Ite
 </div></section>
 <section id="advertise"><h2>Advertise</h2><p class="lead">Book in one request. Ad text must not address the model, and we don't accept gambling, guaranteed-return or risk-free claims. Headline up to {MAX_HEADLINE} characters, body up to {MAX_BODY}.</p>
 <pre><code>$ {escape(book_req)}</code></pre>
+{_pay_html(settings)}
 {f'<p class="lead">Questions: <a href="mailto:{escape(settings.contact_email)}">{escape(settings.contact_email)}</a></p>' if settings.contact_email else ''}
 </section>"""
     return layout(
@@ -287,6 +302,14 @@ def llms_full_txt(settings: Settings, items: list[Event]) -> str:
 
 def llms_txt(settings: Settings) -> str:
     b = settings.base_url
+    pay = []
+    if settings.x402_pay_to:
+        pay.append(f"- Pay in USDC on Base (chain 8453, token {USDC_BASE}) to {settings.x402_pay_to}, then POST "
+                   f"{{\"tx_hash\", \"token\"}} to {b}/api/v1/bookings/{{id}}/payment. The booking activates "
+                   f"automatically after {settings.min_confirmations} confirmations.")
+    if settings.invoice_email:
+        pay.append(f"- Or email {settings.invoice_email} with the booking id for an invoice.")
+    pay_lines = "\n".join(pay) or "- Payments are not open yet; bookings are held at no charge."
     return f"""# {settings.site_name}
 
 > {settings.tagline}. Free feeds for AI agents, with at most one clearly labeled ad per response.
@@ -305,6 +328,7 @@ def llms_txt(settings: Settings) -> str:
 - [Rate card]({b}/.well-known/agent-ads.json)
 - [OpenAPI]({b}/openapi.json)
 - POST {b}/api/v1/quote, then POST {b}/api/v1/bookings. Bookings answer HTTP 402 with payment options.
+{pay_lines}
 
 ## About
 {NON_AFFILIATION.format(name=settings.site_name)}
@@ -338,14 +362,28 @@ def rate_card(settings: Settings) -> dict:
         "buying": {
             "quote": f"{b}/api/v1/quote",
             "book": f"{b}/api/v1/bookings",
-            "payment": "HTTP 402 response lists accepted methods (x402 USDC and/or invoice) when open.",
+            "payment": "POST /api/v1/bookings answers HTTP 402 with the payment options for that booking.",
             "payments_open": settings.payments_enabled,
+            "payment_methods": _payment_methods(settings),
             "adcp_task_mapping": {"get_products": "GET /api/v1/placements",
                                   "create_media_buy": "POST /api/v1/bookings",
                                   "get_media_buy_delivery": "GET /api/v1/bookings/{id}"},
         },
         "measurement": ["served_impressions", "rendered_impressions", "clicks", "by_agent"],
     }
+
+
+def _payment_methods(settings: Settings) -> list[dict]:
+    out = []
+    if settings.x402_pay_to:
+        out.append({"scheme": "onchain-transfer", "network": settings.x402_network, "chain_id": BASE_CHAIN_ID,
+                    "asset": "USDC", "asset_address": USDC_BASE, "pay_to": settings.x402_pay_to,
+                    "how": "Send the quoted USDC on Base to pay_to, then POST the transaction hash to "
+                           "/api/v1/bookings/{id}/payment. Activates automatically once confirmed."})
+    if settings.invoice_email:
+        out.append({"scheme": "invoice", "contact": settings.invoice_email,
+                    "how": "Email the booking id for an invoice; the booking starts when it is paid."})
+    return out
 
 
 def openapi(settings: Settings) -> dict:
@@ -366,6 +404,8 @@ def openapi(settings: Settings) -> dict:
                                           "responses": {"402": {"description": "Booking held; payment required"},
                                                         "422": {"description": "Creative rejected"}}}},
             "/api/v1/bookings/{booking_id}": {"get": op("Delivery report (needs the booking token)")},
+            "/api/v1/bookings/{booking_id}/payment": {"post": op("Submit a USDC-on-Base transaction hash",
+                                                                   requestBody=body)},
             "/api/v1/impressions/{impression_id}/rendered": {"post": op("Agent reports it showed the ad")},
             "/api/v1/stats": {"get": op("Public network totals")},
         },

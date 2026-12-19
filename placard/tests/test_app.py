@@ -16,10 +16,10 @@ GOOD = {
 }
 
 
-def make(tmp_path=None, **kw):
+def make(tmp_path=None, rpc=None, **kw):
     settings = Settings(admin_token=ADMIN, base_url="https://placard.test", **kw)
     store = Store(str(tmp_path) if tmp_path else "")
-    return TestClient(create_app(settings, store)), store
+    return TestClient(create_app(settings, store, rpc=rpc)), store
 
 
 def auth():
@@ -91,7 +91,7 @@ def test_creative_policy_accepts_plain_ad():
 
 
 def test_booking_flow_402_then_activation_then_delivery(tmp_path):
-    c, store = make(tmp_path, invoice_email="ads@placard.test")
+    c, store = make(tmp_path, invoice_email="ads@placard.test", x402_pay_to="")
     r = c.post("/api/v1/bookings", json={"placement_id": "sponsored-result", "quantity": 2, "creative": GOOD})
     assert r.status_code == 402
     b = r.json()
@@ -129,7 +129,7 @@ def test_booking_flow_402_then_activation_then_delivery(tmp_path):
 
 
 def test_booking_without_payment_setup_charges_nothing():
-    c, _ = make()
+    c, _ = make(x402_pay_to="", invoice_email="")
     r = c.post("/api/v1/bookings", json={"placement_id": "feed-sponsorship", "quantity": 1, "creative": GOOD})
     assert r.status_code == 402
     assert r.json()["payments_open"] is False and r.json()["accepts"] == []
@@ -221,3 +221,70 @@ def test_page_views_and_public_daily_stats():
     body = c.get("/api/v1/stats/daily").text
     assert "secret-key" not in body and "bk_" not in body
     assert store.public_stats()["agent_requests"] == 1
+
+
+PAY_TO = "0x5a313f173c2c0bf3094136517c723237de69750e"
+USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+TX = "0x" + "ab" * 32
+
+
+def fake_rpc(amount_atomic, to=PAY_TO, status="0x1", block=100, head=105, token=USDC):
+    def call(method, params):
+        if method == "eth_blockNumber":
+            return hex(head)
+        return {"status": status, "blockNumber": hex(block), "logs": [{
+            "address": token,
+            "topics": [TRANSFER, "0x" + "0" * 24 + "11" * 20, "0x" + "0" * 24 + to[2:].lower()],
+            "data": hex(amount_atomic)}]}
+    return call
+
+
+def test_defaults_offer_owner_usdc_and_invoice():
+    s = Settings()
+    assert s.x402_pay_to == PAY_TO and s.invoice_email == "clouvelai@gmail.com"
+    c, _ = make()
+    card = c.get("/.well-known/agent-ads.json").json()
+    schemes = {m["scheme"]: m for m in card["buying"]["payment_methods"]}
+    assert schemes["onchain-transfer"]["pay_to"] == PAY_TO
+    assert schemes["onchain-transfer"]["asset_address"] == USDC
+    assert schemes["invoice"]["contact"] == "clouvelai@gmail.com"
+    assert PAY_TO in c.get("/llms.txt").text
+    home = c.get("/").text
+    assert PAY_TO in home and "clouvelai@gmail.com" in home
+    q = c.post("/api/v1/quote", json={"placement_id": "sponsored-result", "quantity": 2}).json()
+    opt = q["payment_options"][0]
+    assert opt["amount_atomic"] == "12000000" and opt["network"] == "base" and opt["chain_id"] == 8453
+
+
+def test_onchain_payment_activates_booking():
+    c, store = make(rpc=fake_rpc(12_000_000))
+    b = c.post("/api/v1/bookings", json={"placement_id": "sponsored-result", "quantity": 2,
+                                         "creative": GOOD}).json()
+    assert b["accepts"][0]["resource"].endswith(b["booking_id"])
+    url = f"/api/v1/bookings/{b['booking_id']}/payment"
+    assert c.post(url, json={"tx_hash": TX, "token": "wrong"}).status_code == 404
+    r = c.post(url, json={"tx_hash": TX, "token": b["booking_token"]})
+    assert r.status_code == 200 and r.json()["status"] == "active"
+    assert store.bookings[b["booking_id"]]["payment_ref"] == f"base:{TX}"
+    # The same transaction cannot pay for a second booking.
+    b2 = c.post("/api/v1/bookings", json={"placement_id": "sponsored-result", "quantity": 2,
+                                          "creative": GOOD}).json()
+    r2 = c.post(f"/api/v1/bookings/{b2['booking_id']}/payment", json={"tx_hash": TX, "token": b2["booking_token"]})
+    assert r2.status_code == 409
+
+
+@pytest.mark.parametrize("rpc,reason", [
+    (fake_rpc(5_000_000), "need 12000000"),
+    (fake_rpc(12_000_000, to="0x" + "22" * 20), "no USDC transfer"),
+    (fake_rpc(12_000_000, token="0x" + "33" * 20), "no USDC transfer"),
+    (fake_rpc(12_000_000, status="0x0"), "failed on-chain"),
+    (fake_rpc(12_000_000, block=105, head=105), "confirmations"),
+])
+def test_onchain_payment_rejections(rpc, reason):
+    c, store = make(rpc=rpc)
+    b = c.post("/api/v1/bookings", json={"placement_id": "sponsored-result", "quantity": 2,
+                                         "creative": GOOD}).json()
+    r = c.post(f"/api/v1/bookings/{b['booking_id']}/payment", json={"tx_hash": TX, "token": b["booking_token"]})
+    assert r.status_code == 402 and reason in r.json()["reason"]
+    assert store.bookings[b["booking_id"]]["status"] == "pending_payment"

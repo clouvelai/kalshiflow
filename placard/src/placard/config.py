@@ -10,6 +10,11 @@ def _env(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
 
 
+# Public receiving details chosen by the owner (Dec 19, 2026). Not secrets; env vars override them.
+OWNER_USDC_ADDRESS = "0x5a313f173c2c0bf3094136517c723237de69750e"
+OWNER_EMAIL = "clouvelai@gmail.com"
+
+
 @dataclass(frozen=True)
 class Settings:
     # Brand. The name is a working name until the domain decision is made.
@@ -18,7 +23,7 @@ class Settings:
         default_factory=lambda: _env("PLACARD_TAGLINE", "Honest ad space for AI agents")
     )
     base_url: str = field(default_factory=lambda: _env("PLACARD_BASE_URL", "http://localhost:8000").rstrip("/"))
-    contact_email: str = field(default_factory=lambda: _env("PLACARD_CONTACT_EMAIL", ""))
+    contact_email: str = field(default_factory=lambda: _env("PLACARD_CONTACT_EMAIL", OWNER_EMAIL))
 
     # Admin token guards the metrics and booking-activation endpoints. Empty = admin endpoints disabled.
     admin_token: str = field(default_factory=lambda: _env("PLACARD_ADMIN_TOKEN", ""))
@@ -27,9 +32,12 @@ class Settings:
     data_dir: str = field(default_factory=lambda: _env("PLACARD_DATA_DIR", ""))
 
     # Payments. Nothing is charged until these are set by the owner.
-    x402_pay_to: str = field(default_factory=lambda: _env("PLACARD_X402_PAY_TO", ""))
+    # USDC on Base, paid by direct transfer and verified on-chain. Set to "" to turn off.
+    x402_pay_to: str = field(default_factory=lambda: _env("PLACARD_X402_PAY_TO", OWNER_USDC_ADDRESS))
     x402_network: str = field(default_factory=lambda: _env("PLACARD_X402_NETWORK", "base"))
-    invoice_email: str = field(default_factory=lambda: _env("PLACARD_INVOICE_EMAIL", ""))
+    base_rpc_url: str = field(default_factory=lambda: _env("PLACARD_BASE_RPC_URL", "https://mainnet.base.org"))
+    min_confirmations: int = field(default_factory=lambda: int(_env("PLACARD_MIN_CONFIRMATIONS", "2") or "2"))
+    invoice_email: str = field(default_factory=lambda: _env("PLACARD_INVOICE_EMAIL", OWNER_EMAIL))
 
     # Pricing multiplier the daily loop can move (bounded to +/-20% a day by the runbook, not by code).
     price_multiplier: float = field(

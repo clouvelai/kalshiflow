@@ -30,6 +30,7 @@ uv run pytest
 | `GET /api/v1/placements` | Placements and current prices |
 | `POST /api/v1/quote` | Price a booking |
 | `POST /api/v1/bookings` | Book; answers HTTP 402 with payment options (none until payments are set up) |
+| `POST /api/v1/bookings/{id}/payment` | Submit a USDC-on-Base transaction hash; verified on-chain, then the booking activates |
 | `GET /api/v1/bookings/{id}?token=` | Delivery report |
 | `POST /api/v1/impressions/{id}/rendered` | Agent says it showed the ad |
 | `GET /r/{ad_id}` | Tracked click redirect (known ads only) |
@@ -54,8 +55,9 @@ and the agent rate card cover machine readers. Pages are cacheable for five minu
 | `PLACARD_BASE_URL` | Public URL, used in links the API returns |
 | `PLACARD_ADMIN_TOKEN` | Enables admin endpoints; empty disables them |
 | `PLACARD_DATA_DIR` | Directory for the append-only event log (mount a volume) |
-| `PLACARD_X402_PAY_TO`, `PLACARD_X402_NETWORK` | USDC address and network for x402; empty = not offered |
-| `PLACARD_INVOICE_EMAIL` | Offer card invoices by email; empty = not offered |
+| `PLACARD_X402_PAY_TO`, `PLACARD_X402_NETWORK` | USDC-on-Base receiving address (default: the owner's address in `config.py`); empty = not offered |
+| `PLACARD_BASE_RPC_URL`, `PLACARD_MIN_CONFIRMATIONS` | Base RPC used to verify payments (default public endpoint) and confirmations required (default 2) |
+| `PLACARD_INVOICE_EMAIL` | Invoice contact (default: owner's email in `config.py`); empty = not offered |
 | `PLACARD_CONTACT_EMAIL` | Shown on the site |
 | `PLACARD_PRICE_MULTIPLIER` | Price lever for the daily loop (default 1.0) |
 

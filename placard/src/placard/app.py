@@ -13,7 +13,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from . import ads, events, pages
+from . import ads, events, pages, payments
 from .config import Settings, load_settings
 from .store import Store
 
@@ -61,9 +61,11 @@ def _cached(resp: Response, seconds: int = 300) -> Response:
     return resp
 
 
-def create_app(settings: Settings | None = None, store: Store | None = None) -> Starlette:
+def create_app(settings: Settings | None = None, store: Store | None = None,
+               rpc: payments.RpcCall | None = None) -> Starlette:
     settings = settings or load_settings()
     store = store or Store(settings.data_dir)
+    rpc = rpc or payments.http_rpc(settings.base_rpc_url)
     house = ads.house_ads(settings.site_name, settings.base_url)
     house_by_id = {h["id"]: h for h in house}
 
@@ -210,8 +212,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
                           settings.price_multiplier)
         except (TypeError, ValueError) as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
-        store.record_quote(q)
-        return JSONResponse(q)
+        store.record_quote(q, _ua(request))
+        return JSONResponse({**q, "payment_options": payments.payment_options(settings, q["total_usd"], None)})
 
     async def book(request: Request) -> Response:
         body = await _json(request)
@@ -228,17 +230,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
             return JSONResponse({"error": "creative rejected", "problems": problems}, status_code=422)
         clean = {k: str(creative.get(k, "")).strip() for k in ("advertiser", "headline", "body", "url")}
         b = store.create_booking(q, clean, str(body.get("contact", ""))[:200])
-        accepts = []
-        if settings.x402_pay_to:
-            accepts.append({
-                "scheme": "exact", "network": settings.x402_network, "asset": "USDC",
-                "amount_usd": q["total_usd"], "pay_to": settings.x402_pay_to,
-                "resource": f"{settings.base_url}{API}/bookings/{b['id']}",
-                "description": f"{q['placement_id']} x {q['quantity']}",
-            })
-        if settings.invoice_email:
-            accepts.append({"scheme": "invoice", "contact": settings.invoice_email,
-                            "note": "Email this booking id to receive a card invoice."})
+        resource = f"{settings.base_url}{API}/bookings/{b['id']}"
+        accepts = payments.payment_options(settings, q["total_usd"], resource)
         return JSONResponse(
             {
                 "booking_id": b["id"],
@@ -261,6 +254,32 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
         if not b or not (is_admin(request) or hmac.compare_digest(token, b["token"])):
             return JSONResponse({"error": "not found"}, status_code=404)
         return JSONResponse(store.delivery(bid))
+
+    async def submit_payment(request: Request) -> Response:
+        bid = request.path_params["booking_id"]
+        b = store.bookings.get(bid)
+        body = await _json(request) or {}
+        token = str(body.get("token") or request.query_params.get("token", ""))
+        if not b or not hmac.compare_digest(token, b["token"]):
+            return JSONResponse({"error": "not found"}, status_code=404)
+        if b["status"] == "active":
+            return JSONResponse({"booking_id": bid, "status": "active", "message": "Already paid."})
+        if not settings.x402_pay_to:
+            return JSONResponse({"error": "on-chain payments are not open"}, status_code=400)
+        tx = str(body.get("tx_hash", "")).strip().lower()
+        if not payments.TX_RE.match(tx):
+            return JSONResponse({"error": "tx_hash must be 0x followed by 64 hex characters"}, status_code=400)
+        if store.tx_used(tx):
+            return JSONResponse({"error": "this transaction already paid for a booking"}, status_code=409)
+        result = await payments.verify_transfer_async(
+            rpc, tx, settings.x402_pay_to, payments.atomic(b["total_usd"]), settings.min_confirmations)
+        if not result["ok"]:
+            return JSONResponse({"booking_id": bid, "status": b["status"], "verified": False,
+                                 "reason": result["reason"]}, status_code=402)
+        store.activate_booking(bid, f"base:{tx}")
+        return JSONResponse({"booking_id": bid, "status": "active", "verified": True,
+                             "amount_atomic": str(result["amount_atomic"]),
+                             "delivery_url": f"{settings.base_url}{API}/bookings/{bid}?token={b['token']}"})
 
     async def stats(request: Request) -> Response:
         return JSONResponse(store.public_stats())
@@ -317,6 +336,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
         Route(f"{API}/quote", quote, methods=["POST"]),
         Route(f"{API}/bookings", book, methods=["POST"]),
         Route(f"{API}/bookings/{{booking_id}}", booking_delivery),
+        Route(f"{API}/bookings/{{booking_id}}/payment", submit_payment, methods=["POST"]),
         Route(f"{API}/impressions/{{impression_id}}/rendered", rendered, methods=["POST"]),
         Route(f"{API}/stats", stats),
         Route(f"{API}/stats/daily", stats_daily),
