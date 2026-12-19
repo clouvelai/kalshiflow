@@ -1,0 +1,23 @@
+[project]
+name = "placard"
+version = "0.1.0"
+description = "Placard: an honest ad network for AI agents, with its own site as the reference implementation"
+requires-python = ">=3.11"
+dependencies = [
+    "starlette>=0.50.0",
+    "uvicorn>=0.38.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pytest>=9.0.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.9.5,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

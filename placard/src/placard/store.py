@@ -1,0 +1,271 @@
+"""In-memory state with an optional append-only JSONL log, replayed on start.
+
+Every record that matters for revenue (quotes, bookings, activations, impressions, renders,
+clicks) is an event. Metrics are computed from events, so the daily loop reads one source of truth.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import secrets
+import time
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from typing import Any
+
+
+def _now() -> float:
+    return time.time()
+
+
+def _day(ts: float) -> str:
+    return datetime.fromtimestamp(ts, tz=timezone.utc).date().isoformat()
+
+
+def agent_class(user_agent: str) -> str:
+    ua = (user_agent or "").lower()
+    for needle, name in [
+        ("claude", "claude"),
+        ("anthropic", "claude"),
+        ("gpt", "openai"),
+        ("openai", "openai"),
+        ("chatgpt", "openai"),
+        ("gemini", "google"),
+        ("google", "google"),
+        ("perplexity", "perplexity"),
+        ("mcp", "mcp-client"),
+        ("python", "script"),
+        ("curl", "script"),
+        ("node", "script"),
+        ("httpx", "script"),
+        ("mozilla", "browser"),
+    ]:
+        if needle in ua:
+            return name
+    return "other"
+
+
+class Store:
+    def __init__(self, data_dir: str = "") -> None:
+        self.bookings: dict[str, dict] = {}
+        self.impressions: dict[str, dict] = {}
+        self.events: list[dict] = []
+        self._dedupe: dict[tuple, float] = {}
+        self._path = os.path.join(data_dir, "events.jsonl") if data_dir else ""
+        if self._path:
+            os.makedirs(data_dir, exist_ok=True)
+            self._replay()
+
+    # -- persistence ---------------------------------------------------------------------------
+    def _replay(self) -> None:
+        if not os.path.exists(self._path):
+            return
+        with open(self._path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    self._apply(json.loads(line))
+                except (ValueError, KeyError):
+                    continue
+
+    def _record(self, event: dict) -> dict:
+        self._apply(event)
+        if self._path:
+            with open(self._path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(event, separators=(",", ":")) + "\n")
+        return event
+
+    def _apply(self, e: dict) -> None:
+        self.events.append(e)
+        kind = e["type"]
+        if kind == "booking_created":
+            self.bookings[e["booking"]["id"]] = dict(e["booking"])
+        elif kind == "booking_activated":
+            b = self.bookings.get(e["booking_id"])
+            if b:
+                b["status"] = "active"
+                b["activated_at"] = e["ts"]
+                b["payment_ref"] = e.get("payment_ref", "")
+        elif kind == "impression":
+            self.impressions[e["impression_id"]] = e
+            b = self.bookings.get(e.get("booking_id") or "")
+            if b:
+                b["served"] = b.get("served", 0) + 1
+        elif kind == "rendered":
+            imp = self.impressions.get(e["impression_id"])
+            if imp:
+                imp["rendered"] = True
+
+    # -- writes --------------------------------------------------------------------------------
+    def record_request(self, endpoint: str, api_key: str, user_agent: str) -> None:
+        self._record({
+            "type": "request", "ts": _now(), "endpoint": endpoint,
+            "key": _hash_key(api_key), "agent": agent_class(user_agent),
+        })
+
+    def record_quote(self, quote: dict) -> None:
+        self._record({"type": "quote", "ts": _now(), "placement_id": quote["placement_id"],
+                      "total_usd": quote["total_usd"]})
+
+    def create_booking(self, quote: dict, creative: dict, contact: str) -> dict:
+        booking = {
+            "id": "bk_" + secrets.token_hex(6),
+            "token": secrets.token_urlsafe(16),
+            "placement_id": quote["placement_id"],
+            "quantity": quote["quantity"],
+            "total_usd": quote["total_usd"],
+            "creative": creative,
+            "contact": contact,
+            "status": "pending_payment",
+            "created_at": _now(),
+            "served": 0,
+        }
+        self._record({"type": "booking_created", "ts": booking["created_at"], "booking": booking})
+        return booking
+
+    def activate_booking(self, booking_id: str, payment_ref: str) -> dict | None:
+        if booking_id not in self.bookings:
+            return None
+        self._record({"type": "booking_activated", "ts": _now(), "booking_id": booking_id,
+                      "payment_ref": payment_ref})
+        return self.bookings[booking_id]
+
+    def record_impression(self, ad_id: str, booking_id: str | None, placement_id: str,
+                          api_key: str, user_agent: str, endpoint: str) -> str:
+        impression_id = "im_" + secrets.token_hex(8)
+        key = _hash_key(api_key)
+        # One counted impression per key, ad and endpoint per minute; extra calls are served but flagged.
+        bucket = (key, ad_id, endpoint, int(_now() // 60))
+        duplicate = bucket in self._dedupe
+        self._dedupe[bucket] = _now()
+        if len(self._dedupe) > 50_000:
+            cutoff = _now() - 120
+            self._dedupe = {k: v for k, v in self._dedupe.items() if v > cutoff}
+        self._record({
+            "type": "impression", "ts": _now(), "impression_id": impression_id, "ad_id": ad_id,
+            "booking_id": None if duplicate else booking_id, "placement_id": placement_id,
+            "key": key, "agent": agent_class(user_agent), "duplicate": duplicate,
+        })
+        return impression_id
+
+    def record_rendered(self, impression_id: str) -> bool:
+        if impression_id not in self.impressions:
+            return False
+        if self.impressions[impression_id].get("rendered"):
+            return True
+        self._record({"type": "rendered", "ts": _now(), "impression_id": impression_id})
+        return True
+
+    def record_click(self, ad_id: str, user_agent: str) -> None:
+        self._record({"type": "click", "ts": _now(), "ad_id": ad_id, "agent": agent_class(user_agent)})
+
+    # -- reads ---------------------------------------------------------------------------------
+    def active_bookings(self, placement_id: str) -> list[dict]:
+        out = []
+        for b in self.bookings.values():
+            if b["status"] != "active" or b["placement_id"] != placement_id:
+                continue
+            if b["placement_id"] in ("sponsored-result", "site-card"):
+                if b.get("served", 0) >= int(b["quantity"] * 1000):
+                    continue
+            else:
+                days = b["quantity"] * (7 if b["placement_id"] == "sponsored-tool" else 1)
+                if _now() > b.get("activated_at", 0) + days * 86400:
+                    continue
+            out.append(b)
+        return out
+
+    def delivery(self, booking_id: str) -> dict:
+        b = self.bookings[booking_id]
+        imps = [e for e in self.events if e["type"] == "impression" and e.get("booking_id") == booking_id]
+        ids = {e["ad_id"] for e in imps} or {booking_id}
+        rendered = sum(1 for e in imps if self.impressions.get(e["impression_id"], {}).get("rendered"))
+        clicks = sum(1 for e in self.events if e["type"] == "click" and e["ad_id"] in ids)
+        by_agent = Counter(e["agent"] for e in imps)
+        return {
+            "booking_id": booking_id, "status": b["status"], "placement_id": b["placement_id"],
+            "quantity": b["quantity"], "total_usd": b["total_usd"],
+            "served_impressions": len(imps), "rendered_impressions": rendered, "clicks": clicks,
+            "by_agent": dict(by_agent),
+        }
+
+    def public_stats(self) -> dict:
+        reqs = [e for e in self.events if e["type"] == "request"]
+        imps = [e for e in self.events if e["type"] == "impression" and not e.get("duplicate")]
+        paid = [e for e in imps if e.get("booking_id")]
+        revenue = sum(b["total_usd"] for b in self.bookings.values() if b["status"] == "active")
+        return {
+            "agent_requests": len(reqs),
+            "distinct_agents": len({e["key"] for e in reqs}),
+            "ads_served": len(imps),
+            "paid_ads_served": len(paid),
+            "fill_rate": round(len(paid) / len(imps), 4) if imps else 0.0,
+            "active_bookings": sum(1 for b in self.bookings.values() if b["status"] == "active"),
+            "booked_revenue_usd": round(revenue, 2),
+        }
+
+    def daily_metrics(self, days: int = 14) -> list[dict]:
+        rows: dict[str, dict[str, Any]] = defaultdict(lambda: {
+            "requests": 0, "keys": set(), "agents": Counter(), "impressions": 0, "paid_impressions": 0,
+            "duplicates": 0, "rendered": 0, "clicks": 0, "quotes": 0, "bookings": 0,
+            "activations": 0, "revenue_usd": 0.0,
+        })
+        for e in self.events:
+            r = rows[_day(e["ts"])]
+            t = e["type"]
+            if t == "request":
+                r["requests"] += 1
+                r["keys"].add(e["key"])
+                r["agents"][e["agent"]] += 1
+            elif t == "impression":
+                if e.get("duplicate"):
+                    r["duplicates"] += 1
+                else:
+                    r["impressions"] += 1
+                    if e.get("booking_id"):
+                        r["paid_impressions"] += 1
+            elif t == "rendered":
+                r["rendered"] += 1
+            elif t == "click":
+                r["clicks"] += 1
+            elif t == "quote":
+                r["quotes"] += 1
+            elif t == "booking_created":
+                r["bookings"] += 1
+            elif t == "booking_activated":
+                r["activations"] += 1
+                b = self.bookings.get(e["booking_id"])
+                if b:
+                    r["revenue_usd"] += b["total_usd"]
+        out = []
+        for day in sorted(rows)[-days:]:
+            r = rows[day]
+            out.append({
+                "day": day,
+                "requests": r["requests"],
+                "distinct_keys": len(r["keys"]),
+                "requests_by_agent": dict(r["agents"]),
+                "impressions": r["impressions"],
+                "paid_impressions": r["paid_impressions"],
+                "fill_rate": round(r["paid_impressions"] / r["impressions"], 4) if r["impressions"] else 0.0,
+                "duplicate_impressions": r["duplicates"],
+                "rendered": r["rendered"],
+                "clicks": r["clicks"],
+                "ctr": round(r["clicks"] / r["impressions"], 4) if r["impressions"] else 0.0,
+                "quotes": r["quotes"],
+                "bookings": r["bookings"],
+                "quote_to_booking": round(r["bookings"] / r["quotes"], 4) if r["quotes"] else 0.0,
+                "activations": r["activations"],
+                "revenue_usd": round(r["revenue_usd"], 2),
+                "revenue_per_1k_requests": round(1000 * r["revenue_usd"] / r["requests"], 2)
+                if r["requests"] else 0.0,
+            })
+        return out
+
+
+def _hash_key(api_key: str) -> str:
+    return hashlib.sha256((api_key or "anonymous").encode()).hexdigest()[:16]

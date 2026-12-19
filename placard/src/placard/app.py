@@ -1,0 +1,263 @@
+"""Placard web app: the human site, the agent feeds, and the ad-buying API in one small service."""
+
+from __future__ import annotations
+
+import hmac
+import random
+from datetime import datetime, timezone
+
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.cors import CORSMiddleware
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from starlette.routing import Route
+
+from . import ads, events, pages
+from .config import Settings, load_settings
+from .store import Store
+
+API = "/api/v1"
+
+
+def _key(request: Request) -> str:
+    return request.headers.get("x-agent-key") or request.query_params.get("key") or "anonymous"
+
+
+def _ua(request: Request) -> str:
+    return request.headers.get("user-agent", "")
+
+
+def _today() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def create_app(settings: Settings | None = None, store: Store | None = None) -> Starlette:
+    settings = settings or load_settings()
+    store = store or Store(settings.data_dir)
+    house = ads.house_ads(settings.site_name, settings.base_url)
+    house_by_id = {h["id"]: h for h in house}
+
+    def is_admin(request: Request) -> bool:
+        if not settings.admin_token:
+            return False
+        auth = request.headers.get("authorization", "")
+        supplied = auth[7:] if auth.lower().startswith("bearer ") else ""
+        return bool(supplied) and hmac.compare_digest(supplied, settings.admin_token)
+
+    def pick_ad(placement_id: str, request: Request, endpoint: str, allow_house: bool = True) -> dict | None:
+        active = store.active_bookings(placement_id)
+        if active:
+            # Weight by remaining paid volume so larger buys get proportionally more delivery.
+            b = random.choices(active, weights=[max(b["total_usd"], 1.0) for b in active])[0]
+            imp = store.record_impression(b["id"], b["id"], placement_id, _key(request), _ua(request), endpoint)
+            return ads.render_ad(b["id"], b["creative"], placement_id, f"{settings.base_url}/r/{b['id']}",
+                                 imp, settings.base_url, house=False)
+        if not allow_house:
+            return None
+        h = random.choice(house)
+        imp = store.record_impression(h["id"], None, placement_id, _key(request), _ua(request), endpoint)
+        return ads.render_ad(h["id"], h, placement_id, f"{settings.base_url}/r/{h['id']}", imp,
+                             settings.base_url, house=True)
+
+    # -- human site ----------------------------------------------------------------------------
+    async def home(request: Request) -> Response:
+        card = pick_ad("site-card", request, "home")
+        html = pages.home(settings, store.public_stats(), events.upcoming(_today().date(), 6),
+                          ads.PLACEMENTS.values(), card)
+        return HTMLResponse(html)
+
+    # -- agent discovery -----------------------------------------------------------------------
+    async def llms_txt(request: Request) -> Response:
+        return PlainTextResponse(pages.llms_txt(settings))
+
+    async def rate_card(request: Request) -> Response:
+        return JSONResponse(pages.rate_card(settings))
+
+    async def openapi(request: Request) -> Response:
+        return JSONResponse(pages.openapi(settings))
+
+    async def health(request: Request) -> Response:
+        return JSONResponse({"status": "healthy", "service": "placard", "payments_enabled": settings.payments_enabled})
+
+    # -- agent feeds ---------------------------------------------------------------------------
+    async def feed_events(request: Request) -> Response:
+        store.record_request("events", _key(request), _ua(request))
+        try:
+            limit = int(request.query_params.get("limit", "10"))
+        except ValueError:
+            return JSONResponse({"error": "limit must be a whole number"}, status_code=400)
+        kind = request.query_params.get("kind") or None
+        if kind and kind not in events.KINDS:
+            return JSONResponse({"error": f"kind must be one of {events.KINDS}"}, status_code=400)
+        items = events.upcoming(_today().date(), limit, kind)
+        sponsor = pick_ad("feed-sponsorship", request, "events", allow_house=False)
+        body = {
+            "data": [e.to_dict() for e in items],
+            "sponsored": pick_ad("sponsored-result", request, "events"),
+            "supported_by": sponsor,
+            "meta": {
+                "feed": "events",
+                "about": "Scheduled US economic releases and policy meetings, from US government schedules.",
+                "ads_policy": f"{settings.base_url}/llms.txt",
+                "note": "Objects under 'sponsored' and 'supported_by' are paid or publisher messages, "
+                        "separate from 'data'. They never change 'data' and may be omitted.",
+                "generated_at": _today().isoformat(),
+            },
+        }
+        return JSONResponse(body)
+
+    async def tools_directory(request: Request) -> Response:
+        store.record_request("tools", _key(request), _ua(request))
+        organic = [
+            {"name": "events", "description": "Upcoming US economic releases and FOMC meetings.",
+             "url": f"{settings.base_url}{API}/events"},
+            {"name": "rate-card", "description": "Machine-readable ad placements and prices.",
+             "url": f"{settings.base_url}/.well-known/agent-ads.json"},
+        ]
+        return JSONResponse({"data": organic, "sponsored": pick_ad("sponsored-tool", request, "tools",
+                                                                    allow_house=False)})
+
+    async def rendered(request: Request) -> Response:
+        ok = store.record_rendered(request.path_params["impression_id"])
+        return JSONResponse({"recorded": ok}, status_code=200 if ok else 404)
+
+    async def click(request: Request) -> Response:
+        ad_id = request.path_params["ad_id"]
+        if ad_id in store.bookings:
+            dest = store.bookings[ad_id]["creative"]["url"]
+        elif ad_id in house_by_id:
+            dest = house_by_id[ad_id]["url"]
+        else:
+            return JSONResponse({"error": "unknown ad"}, status_code=404)
+        store.record_click(ad_id, _ua(request))
+        return RedirectResponse(dest, status_code=302)
+
+    # -- buying --------------------------------------------------------------------------------
+    async def placements(request: Request) -> Response:
+        return JSONResponse({"data": [p.to_dict(settings.price_multiplier) for p in ads.PLACEMENTS.values()]})
+
+    async def _json(request: Request) -> dict | None:
+        try:
+            body = await request.json()
+        except ValueError:
+            return None
+        return body if isinstance(body, dict) else None
+
+    async def quote(request: Request) -> Response:
+        body = await _json(request)
+        if body is None:
+            return JSONResponse({"error": "send a JSON object"}, status_code=400)
+        try:
+            q = ads.quote(str(body.get("placement_id", "")), float(body.get("quantity", 0)),
+                          settings.price_multiplier)
+        except (TypeError, ValueError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        store.record_quote(q)
+        return JSONResponse(q)
+
+    async def book(request: Request) -> Response:
+        body = await _json(request)
+        if body is None:
+            return JSONResponse({"error": "send a JSON object"}, status_code=400)
+        try:
+            q = ads.quote(str(body.get("placement_id", "")), float(body.get("quantity", 0)),
+                          settings.price_multiplier)
+        except (TypeError, ValueError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        creative = body.get("creative") or {}
+        problems = ads.check_creative(creative)
+        if problems:
+            return JSONResponse({"error": "creative rejected", "problems": problems}, status_code=422)
+        clean = {k: str(creative.get(k, "")).strip() for k in ("advertiser", "headline", "body", "url")}
+        b = store.create_booking(q, clean, str(body.get("contact", ""))[:200])
+        accepts = []
+        if settings.x402_pay_to:
+            accepts.append({
+                "scheme": "exact", "network": settings.x402_network, "asset": "USDC",
+                "amount_usd": q["total_usd"], "pay_to": settings.x402_pay_to,
+                "resource": f"{settings.base_url}{API}/bookings/{b['id']}",
+                "description": f"{q['placement_id']} x {q['quantity']}",
+            })
+        if settings.invoice_email:
+            accepts.append({"scheme": "invoice", "contact": settings.invoice_email,
+                            "note": "Email this booking id to receive a card invoice."})
+        return JSONResponse(
+            {
+                "booking_id": b["id"],
+                "booking_token": b["token"],
+                "status": b["status"],
+                "quote": q,
+                "accepts": accepts,
+                "payments_open": bool(accepts),
+                "message": "Payment required to activate this booking." if accepts else
+                           "Booking held. Payments are not open yet; you will not be charged.",
+                "delivery_url": f"{settings.base_url}{API}/bookings/{b['id']}?token={b['token']}",
+            },
+            status_code=402,
+        )
+
+    async def booking_delivery(request: Request) -> Response:
+        bid = request.path_params["booking_id"]
+        b = store.bookings.get(bid)
+        token = request.query_params.get("token", "")
+        if not b or not (is_admin(request) or hmac.compare_digest(token, b["token"])):
+            return JSONResponse({"error": "not found"}, status_code=404)
+        return JSONResponse(store.delivery(bid))
+
+    async def stats(request: Request) -> Response:
+        return JSONResponse(store.public_stats())
+
+    # -- admin ---------------------------------------------------------------------------------
+    async def admin_metrics(request: Request) -> Response:
+        if not is_admin(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        try:
+            days = int(request.query_params.get("days", "14"))
+        except ValueError:
+            days = 14
+        return JSONResponse({
+            "totals": store.public_stats(),
+            "days": store.daily_metrics(max(1, min(days, 90))),
+            "price_multiplier": settings.price_multiplier,
+            "bookings": [
+                {k: v for k, v in b.items() if k not in ("token", "contact")} for b in store.bookings.values()
+            ],
+        })
+
+    async def admin_activate(request: Request) -> Response:
+        if not is_admin(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        body = await _json(request) or {}
+        b = store.activate_booking(request.path_params["booking_id"], str(body.get("payment_ref", ""))[:200])
+        if not b:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        return JSONResponse({"booking_id": b["id"], "status": b["status"]})
+
+    routes = [
+        Route("/", home),
+        Route("/health", health),
+        Route("/llms.txt", llms_txt),
+        Route("/.well-known/agent-ads.json", rate_card),
+        Route("/openapi.json", openapi),
+        Route(f"{API}/events", feed_events),
+        Route(f"{API}/tools", tools_directory),
+        Route(f"{API}/placements", placements),
+        Route(f"{API}/quote", quote, methods=["POST"]),
+        Route(f"{API}/bookings", book, methods=["POST"]),
+        Route(f"{API}/bookings/{{booking_id}}", booking_delivery),
+        Route(f"{API}/impressions/{{impression_id}}/rendered", rendered, methods=["POST"]),
+        Route(f"{API}/stats", stats),
+        Route(f"{API}/admin/metrics", admin_metrics),
+        Route(f"{API}/admin/bookings/{{booking_id}}/activate", admin_activate, methods=["POST"]),
+        Route("/r/{ad_id}", click),
+    ]
+    middleware = [Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"],
+                             allow_headers=["*"])]
+    app = Starlette(routes=routes, middleware=middleware)
+    app.state.store = store
+    app.state.settings = settings
+    return app
+
+
+app = create_app()

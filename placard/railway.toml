@@ -1,0 +1,6 @@
+[deploy]
+startCommand = "uv run uvicorn placard.app:app --host 0.0.0.0 --port $PORT"
+healthcheckPath = "/health"
+healthcheckTimeout = 120
+restartPolicyType = "on_failure"
+watchPaths = ["src/**", "pyproject.toml"]
