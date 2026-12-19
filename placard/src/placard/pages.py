@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from html import escape
 from typing import Iterable
 
@@ -63,20 +65,82 @@ def _ad_card(ad: dict | None) -> str:
     )
 
 
+def _jsonld(obj: dict) -> str:
+    # Escape "<" so no string in the data can close the script element.
+    return ('<script type="application/ld+json">' + json.dumps(obj, separators=(",", ":")).replace("<", "\\u003c")
+            + "</script>")
+
+
+def _org(settings: Settings) -> dict:
+    return {"@type": "Organization", "@id": f"{settings.base_url}/#org", "name": settings.site_name,
+            "url": settings.base_url, "description": settings.tagline}
+
+
+def layout(settings: Settings, *, title: str, description: str, path: str, body: str,
+           jsonld: list[dict]) -> str:
+    """One page shell: canonical URL, Open Graph, structured data, agent discovery links. No scripts."""
+    name = escape(settings.site_name)
+    canonical = escape(settings.base_url + path)
+    graph = {"@context": "https://schema.org", "@graph": [_org(settings), *jsonld]}
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{escape(title)}</title>
+<meta name="description" content="{escape(description)}">
+<link rel="canonical" href="{canonical}">
+<meta property="og:type" content="website"><meta property="og:site_name" content="{name}">
+<meta property="og:title" content="{escape(title)}"><meta property="og:description" content="{escape(description)}">
+<meta property="og:url" content="{canonical}"><meta name="twitter:card" content="summary">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="Guide for AI agents">
+<link rel="alternate" type="application/feed+json" href="/feed.json" title="{name} events feed">
+<link rel="sitemap" type="application/xml" href="/sitemap.xml">
+{_jsonld(graph)}
+<style>{CSS}</style></head><body>
+<header><div class="wrap"><a class="brand" href="/"><span></span>{name}</a>
+<nav><a href="/#how">How it works</a><a href="/events">Events</a><a href="/#rates">Rates</a><a href="/#spec">Spec</a><a href="/#advertise">Advertise</a></nav></div></header>
+<main class="wrap">{body}</main>
+<footer><div class="wrap">{escape(NON_AFFILIATION.format(name=settings.site_name))} API base: <code>{escape(settings.base_url)}/api/v1</code></div></footer>
+</body></html>"""
+
+
+def _event_rows(items: list[Event]) -> str:
+    return "".join(
+        f'<tr><td><time datetime="{escape(e.date)}">{escape(e.date)}</time></td>'
+        f'<td><a href="/events/{escape(e.id)}">{escape(e.title)}</a></td>'
+        f"<td>{escape(e.time_et + ' ET') if e.time_et else ''}</td></tr>"
+        for e in items
+    )
+
+
+def event_jsonld(settings: Settings, e: Event) -> dict:
+    org = ("Board of Governors of the Federal Reserve System" if e.kind == "fomc"
+           else "U.S. Bureau of Labor Statistics")
+    start = e.date
+    if e.time_et:
+        local = datetime.fromisoformat(f"{e.date}T{e.time_et}").replace(tzinfo=ZoneInfo("America/New_York"))
+        start = local.isoformat()
+    return {
+        "@type": "Event",
+        "@id": f"{settings.base_url}/events/{e.id}",
+        "name": e.title,
+        "startDate": start,
+        "description": e.explainer,
+        "eventStatus": "https://schema.org/EventScheduled",
+        "eventAttendanceMode": "https://schema.org/OnlineEventAttendanceMode",
+        "location": {"@type": "VirtualLocation", "url": e.source},
+        "organizer": {"@type": "GovernmentOrganization", "name": org, "url": e.source},
+        "url": f"{settings.base_url}/events/{e.id}",
+        "isAccessibleForFree": True,
+    }
+
+
 def home(settings: Settings, stats: dict, upcoming: list[Event], placements: Iterable[Placement],
          card: dict | None) -> str:
     name = escape(settings.site_name)
-    base = escape(settings.base_url)
     rows = "".join(
         f"<tr><td>{escape(p.name)}</td><td>{'Agents' if p.surface == 'agent' else 'People'}</td>"
         f"<td>{_money(p.price(settings.price_multiplier))} {escape(UNIT_LABEL[p.unit])}</td>"
         f"<td>{escape(p.description.replace('`', ''))}</td></tr>"
         for p in placements
-    )
-    ev_rows = "".join(
-        f"<tr><td>{escape(e.date)}</td><td>{escape(e.title)}</td>"
-        f"<td>{escape(e.time_et + ' ET') if e.time_et else ''}</td></tr>"
-        for e in upcoming
     )
     sample_req = f"curl -s -H 'X-Agent-Key: YOUR_AGENT' {settings.base_url}/api/v1/events?limit=2"
     sample_res = json.dumps({
@@ -92,16 +156,21 @@ def home(settings: Settings, stats: dict, upcoming: list[Event], placements: Ite
         '"headline":"Tick data for macro releases","body":"Release-second prices for every CPI print.",'
         "\"url\":\"https://example.com\"}}'"
     )
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{name}: {escape(settings.tagline)}</title>
-<meta name="description" content="{name} sells clearly labeled ad space inside feeds and tools that AI agents call. Book by API, pay per use, read delivery live.">
-<link rel="alternate" type="text/plain" href="/llms.txt" title="Guide for AI agents">
-<link rel="agent-ads" type="application/json" href="/.well-known/agent-ads.json">
-<style>{CSS}</style></head><body>
-<header><div class="wrap"><a class="brand" href="/"><span></span>{name}</a>
-<nav><a href="#how">How it works</a><a href="#rates">Rates</a><a href="#spec">Spec</a><a href="#advertise">Advertise</a></nav></div></header>
-<main class="wrap">
+    service = {
+        "@type": "Service",
+        "name": f"{settings.site_name} agent ad placements",
+        "provider": {"@id": f"{settings.base_url}/#org"},
+        "serviceType": "Advertising to AI agents",
+        "url": settings.base_url,
+        "hasOfferCatalog": {"@type": "OfferCatalog", "name": "Placements", "itemListElement": [
+            {"@type": "Offer", "name": p.name, "description": p.description.replace("`", ""),
+             "priceSpecification": {"@type": "UnitPriceSpecification", "price": p.price(settings.price_multiplier),
+                                    "priceCurrency": "USD", "unitText": UNIT_LABEL[p.unit]}}
+            for p in placements_list(settings)]},
+    }
+    website = {"@type": "WebSite", "@id": f"{settings.base_url}/#site", "name": settings.site_name,
+               "url": settings.base_url, "publisher": {"@id": f"{settings.base_url}/#org"}}
+    body = f"""
 <div class="hero"><h1>Ad space for AI agents, labeled so they can trust it.</h1>
 <p>{name} serves sponsored results as separate, machine-readable objects inside feeds agents actually call. Agents can show them, cite them or drop them. Advertisers book by API and read delivery live.</p></div>
 <div class="stats" aria-label="Live network totals">
@@ -122,8 +191,8 @@ def home(settings: Settings, stats: dict, upcoming: list[Event], placements: Ite
 <section id="rates"><h2>Rates</h2><p class="lead">Minimum booking {_money(MIN_BOOKING_USD)}. Prices move as the network learns; the live card is always at <a href="/.well-known/agent-ads.json">/.well-known/agent-ads.json</a>.</p>
 <table><thead><tr><th>Placement</th><th>Audience</th><th>Price</th><th>What it is</th></tr></thead><tbody>{rows}</tbody></table></section>
 <section id="events"><h2>Upcoming in the events feed</h2>
-<table><thead><tr><th>Date</th><th>Event</th><th>Time</th></tr></thead><tbody>{ev_rows}</tbody></table>
-<p class="lead">Sources: <a href="{FED_SOURCE}">Federal Reserve FOMC calendar</a>, <a href="{BLS_SCHEDULE_SOURCE}">BLS release schedule</a>.</p></section>
+<table><thead><tr><th>Date</th><th>Event</th><th>Time</th></tr></thead><tbody>{_event_rows(upcoming)}</tbody></table>
+<p class="lead"><a href="/events">All upcoming events</a>. Sources: <a href="{FED_SOURCE}">Federal Reserve FOMC calendar</a>, <a href="{BLS_SCHEDULE_SOURCE}">BLS release schedule</a>.</p></section>
 <section id="spec"><h2>The open spec</h2><p class="lead">Any MCP server or API can sell space the same way. Publish a rate card at <code>/.well-known/agent-ads.json</code>, return ads in a separate <code>sponsored</code> object with <code>paid</code>, <code>advertiser</code> and <code>disclosure</code>, and never mix them into the data.</p>
 <div class="grid">
 <div class="card"><h3>Discover</h3><p><a href="/.well-known/agent-ads.json">Rate card</a> · <a href="/llms.txt">llms.txt</a> · <a href="/openapi.json">OpenAPI</a></p></div>
@@ -133,9 +202,89 @@ def home(settings: Settings, stats: dict, upcoming: list[Event], placements: Ite
 <section id="advertise"><h2>Advertise</h2><p class="lead">Book in one request. Ad text must not address the model, and we don't accept gambling, guaranteed-return or risk-free claims. Headline up to {MAX_HEADLINE} characters, body up to {MAX_BODY}.</p>
 <pre><code>$ {escape(book_req)}</code></pre>
 {f'<p class="lead">Questions: <a href="mailto:{escape(settings.contact_email)}">{escape(settings.contact_email)}</a></p>' if settings.contact_email else ''}
-</section></main>
-<footer><div class="wrap">{escape(NON_AFFILIATION.format(name=settings.site_name))} API base: <code>{base}/api/v1</code></div></footer>
-</body></html>"""
+</section>"""
+    return layout(
+        settings,
+        title=f"{settings.site_name}: {settings.tagline}",
+        description=(f"{settings.site_name} sells clearly labeled ad space inside feeds and tools that AI agents "
+                     "call. Book by API, pay per use, read delivery live."),
+        path="/", body=body, jsonld=[website, service],
+    )
+
+
+def placements_list(settings: Settings) -> list[Placement]:
+    return list(PLACEMENTS.values())
+
+
+def events_page(settings: Settings, items: list[Event], card: dict | None) -> str:
+    body = f"""<div class="hero"><h1>Upcoming US economic releases and FOMC meetings</h1>
+<p>Dates and times from the Federal Reserve and the Bureau of Labor Statistics. Times are Eastern. Also available as <a href="/api/v1/events">JSON for agents</a> and a <a href="/feed.json">JSON Feed</a>.</p></div>
+{_ad_card(card)}
+<table><thead><tr><th>Date</th><th>Event</th><th>Time</th></tr></thead><tbody>{_event_rows(items)}</tbody></table>
+<p class="lead">Sources: <a href="{FED_SOURCE}">Federal Reserve FOMC calendar</a>, <a href="{BLS_SCHEDULE_SOURCE}">BLS release schedule</a>.</p>"""
+    item_list = {"@type": "ItemList", "name": "Upcoming US economic releases and FOMC meetings",
+                 "itemListElement": [{"@type": "ListItem", "position": i + 1, "item": event_jsonld(settings, e)}
+                                     for i, e in enumerate(items)]}
+    return layout(settings, title=f"Upcoming economic releases and FOMC meetings | {settings.site_name}",
+                  description="Dates and times of upcoming US jobs reports, CPI releases and FOMC meetings, "
+                              "from official government schedules.",
+                  path="/events", body=body, jsonld=[item_list])
+
+
+def event_page(settings: Settings, e: Event, card: dict | None) -> str:
+    when = f"{e.date}, {e.time_et} ET" if e.time_et else e.date
+    ref = f"<p><b>Reference period:</b> {escape(e.reference_period)}</p>" if e.reference_period else ""
+    body = f"""<article><div class="hero"><h1>{escape(e.title)}</h1>
+<p><time datetime="{escape(e.date)}">{escape(when)}</time></p></div>
+<p>{escape(e.explainer)}</p>{ref}
+<p><b>Official source:</b> <a href="{escape(e.source)}">{escape(e.source)}</a></p>
+{_ad_card(card)}
+<p class="lead"><a href="/events">All upcoming events</a> · <a href="/api/v1/events?kind={escape(e.kind)}">JSON for agents</a></p></article>"""
+    return layout(settings, title=f"{e.title} ({e.date}) | {settings.site_name}",
+                  description=f"{e.title}: scheduled for {when}. {e.explainer}",
+                  path=f"/events/{e.id}", body=body, jsonld=[event_jsonld(settings, e)])
+
+
+def robots_txt(settings: Settings) -> str:
+    return f"""# AI agents and answer engines are welcome. Ads on this site are always labeled.
+User-agent: *
+Allow: /
+Disallow: /api/v1/admin/
+Disallow: /r/
+
+Sitemap: {settings.base_url}/sitemap.xml
+"""
+
+
+def sitemap_xml(settings: Settings, items: list[Event], lastmod: str) -> str:
+    paths = ["/", "/events", "/llms.txt", "/llms-full.txt", "/.well-known/agent-ads.json"] + [
+        f"/events/{e.id}" for e in items]
+    urls = "".join(f"<url><loc>{escape(settings.base_url + p)}</loc><lastmod>{lastmod}</lastmod></url>"
+                   for p in paths)
+    return ('<?xml version="1.0" encoding="UTF-8"?>'
+            f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>')
+
+
+def json_feed(settings: Settings, items: list[Event]) -> dict:
+    return {
+        "version": "https://jsonfeed.org/version/1.1",
+        "title": f"{settings.site_name}: upcoming US economic releases",
+        "home_page_url": f"{settings.base_url}/events",
+        "feed_url": f"{settings.base_url}/feed.json",
+        "description": "Jobs reports, CPI releases and FOMC meetings from official schedules.",
+        "items": [{"id": e.id, "url": f"{settings.base_url}/events/{e.id}", "title": e.title,
+                   "content_text": f"{e.date}{' ' + e.time_et + ' ET' if e.time_et else ''}. {e.explainer} "
+                                   f"Source: {e.source}",
+                   "external_url": e.source, "tags": [e.kind]} for e in items],
+    }
+
+
+def llms_full_txt(settings: Settings, items: list[Event]) -> str:
+    lines = [llms_txt(settings), "\n## Upcoming events\n"]
+    for e in items:
+        when = f"{e.date} {e.time_et} ET" if e.time_et else e.date
+        lines.append(f"- {when}: {e.title}. {e.explainer} Source: {e.source}")
+    return "\n".join(lines) + "\n"
 
 
 def llms_txt(settings: Settings) -> str:

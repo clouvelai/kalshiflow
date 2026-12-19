@@ -32,6 +32,11 @@ def _today() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _cached(resp: Response, seconds: int = 300) -> Response:
+    resp.headers["Cache-Control"] = f"public, max-age={seconds}"
+    return resp
+
+
 def create_app(settings: Settings | None = None, store: Store | None = None) -> Starlette:
     settings = settings or load_settings()
     store = store or Store(settings.data_dir)
@@ -67,9 +72,37 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
                           ads.PLACEMENTS.values(), card)
         return HTMLResponse(html)
 
+    def _all_upcoming() -> list:
+        return events.upcoming(_today().date(), 50)
+
+    async def events_index(request: Request) -> Response:
+        return _cached(HTMLResponse(pages.events_page(settings, _all_upcoming(),
+                                                      pick_ad("site-card", request, "events-page"))))
+
+    async def event_detail(request: Request) -> Response:
+        e = next((x for x in events.CALENDAR if x.id == request.path_params["event_id"]), None)
+        if e is None:
+            return HTMLResponse("<h1>Not found</h1>", status_code=404)
+        return _cached(HTMLResponse(pages.event_page(settings, e, pick_ad("site-card", request, "event-page"))))
+
+    async def robots(request: Request) -> Response:
+        return _cached(PlainTextResponse(pages.robots_txt(settings)))
+
+    async def sitemap(request: Request) -> Response:
+        xml = pages.sitemap_xml(settings, _all_upcoming(), _today().date().isoformat())
+        return _cached(Response(xml, media_type="application/xml"))
+
+    async def feed_json(request: Request) -> Response:
+        store.record_request("feed.json", _key(request), _ua(request))
+        return _cached(JSONResponse(pages.json_feed(settings, _all_upcoming()),
+                                    media_type="application/feed+json"))
+
+    async def llms_full(request: Request) -> Response:
+        return _cached(PlainTextResponse(pages.llms_full_txt(settings, _all_upcoming())))
+
     # -- agent discovery -----------------------------------------------------------------------
     async def llms_txt(request: Request) -> Response:
-        return PlainTextResponse(pages.llms_txt(settings))
+        return _cached(PlainTextResponse(pages.llms_txt(settings)))
 
     async def rate_card(request: Request) -> Response:
         return JSONResponse(pages.rate_card(settings))
@@ -237,6 +270,12 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
     routes = [
         Route("/", home),
         Route("/health", health),
+        Route("/events", events_index),
+        Route("/events/{event_id}", event_detail),
+        Route("/robots.txt", robots),
+        Route("/sitemap.xml", sitemap),
+        Route("/feed.json", feed_json),
+        Route("/llms-full.txt", llms_full),
         Route("/llms.txt", llms_txt),
         Route("/.well-known/agent-ads.json", rate_card),
         Route("/openapi.json", openapi),

@@ -159,3 +159,44 @@ def test_admin_disabled_without_token():
     settings = Settings(admin_token="", base_url="https://placard.test")
     c = TestClient(create_app(settings, Store("")))
     assert c.get("/api/v1/admin/metrics", headers={"Authorization": "Bearer "}).status_code == 401
+
+
+def test_aeo_surfaces():
+    import json as _json
+    import re
+    c, _ = make()
+    home = c.get("/").text
+    assert '<link rel="canonical" href="https://placard.test/">' in home
+    assert "<script src" not in home  # no client-side rendering
+    ld = _json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', home).group(1))
+    types = {n["@type"] for n in ld["@graph"]}
+    assert {"Organization", "WebSite", "Service"} <= types
+
+    robots = c.get("/robots.txt").text
+    assert "Sitemap: https://placard.test/sitemap.xml" in robots and "Disallow: /api/v1/admin/" in robots
+
+    sm = c.get("/sitemap.xml")
+    assert sm.headers["content-type"].startswith("application/xml")
+    assert "https://placard.test/events/" in sm.text
+
+    ev = c.get("/events")
+    assert ev.status_code == 200 and "ItemList" in ev.text
+    first = c.get("/feed.json").json()["items"][0]
+    page = c.get(f"/events/{first['id']}")
+    assert page.status_code == 200
+    eld = _json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', page.text).group(1))
+    event = [n for n in eld["@graph"] if n["@type"] == "Event"][0]
+    assert event["startDate"].startswith(first["id"].split("-", 1)[1][:10])
+    assert c.get("/events/nope").status_code == 404
+    assert "Upcoming events" in c.get("/llms-full.txt").text
+    assert c.get("/llms.txt").headers["cache-control"].startswith("public")
+
+
+def test_event_times_use_new_york_offset():
+    from placard.events import CALENDAR
+    from placard.pages import event_jsonld
+    s = Settings(base_url="https://placard.test")
+    jan = next(e for e in CALENDAR if e.id == "empsit-2027-01-08")
+    jun = next(e for e in CALENDAR if e.id == "empsit-2027-06-04")
+    assert event_jsonld(s, jan)["startDate"] == "2027-01-08T08:30:00-05:00"
+    assert event_jsonld(s, jun)["startDate"] == "2027-06-04T08:30:00-04:00"

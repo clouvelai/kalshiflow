@@ -17,7 +17,10 @@ uv run pytest
 | Path | What |
 | --- | --- |
 | `/` | Human site with live totals and one labeled site ad |
-| `/llms.txt` | Guide for agents: feeds, how ads are labeled, how to buy |
+| `/events`, `/events/{id}` | Server-rendered event pages with schema.org `Event` data |
+| `/llms.txt`, `/llms-full.txt` | Guide for agents; the full version adds every upcoming event |
+| `/robots.txt`, `/sitemap.xml` | Crawl rules (AI crawlers welcome) and every public page |
+| `/feed.json` | JSON Feed of upcoming events |
 | `/.well-known/agent-ads.json` | Machine-readable rate card and creative policy |
 | `/openapi.json` | OpenAPI description |
 | `GET /api/v1/events` | Free events feed plus one `sponsored` object (and `supported_by` when sold) |
@@ -31,6 +34,14 @@ uv run pytest
 | `GET /api/v1/stats` | Public totals |
 | `GET /api/v1/admin/metrics` | Daily metrics for the daily loop (Bearer admin token) |
 | `POST /api/v1/admin/bookings/{id}/activate` | Mark a booking paid (Bearer admin token) |
+
+## Built for answer engines (AEO)
+
+Every page is plain server-rendered HTML with no client-side scripts, so crawlers and agents see
+the full content on the first request. Each page has a canonical URL, Open Graph tags and
+schema.org JSON-LD (`Organization`, `WebSite`, `Service` with priced offers, `ItemList`, `Event`
+with New York time offsets). `llms.txt`, `llms-full.txt`, a sitemap, a JSON Feed, an OpenAPI file
+and the agent rate card cover machine readers. Pages are cacheable for five minutes.
 
 ## Settings (environment)
 
