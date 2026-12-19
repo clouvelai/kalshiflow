@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import os
 import random
 from datetime import datetime, timezone
 
@@ -18,6 +19,7 @@ from .config import Settings, load_settings
 from .store import Store
 
 API = "/api/v1"
+VERSION = "0.2.0"  # bump on each release; /health reports it with the deployed commit
 
 
 def _key(request: Request) -> str:
@@ -137,7 +139,9 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         return JSONResponse(pages.openapi(settings))
 
     async def health(request: Request) -> Response:
-        return JSONResponse({"status": "healthy", "service": "placard", "payments_enabled": settings.payments_enabled})
+        return JSONResponse({"status": "healthy", "service": "placard", "version": VERSION,
+                             "commit": os.environ.get("RAILWAY_GIT_COMMIT_SHA", "")[:7] or None,
+                             "payments_enabled": settings.payments_enabled})
 
     # -- agent feeds ---------------------------------------------------------------------------
     async def feed_events(request: Request) -> Response:
