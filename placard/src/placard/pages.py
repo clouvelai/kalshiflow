@@ -12,11 +12,9 @@ from .ads import MAX_BODY, MAX_HEADLINE, MIN_BOOKING_USD, PLACEMENTS, UNIT_LABEL
 from .config import Settings
 from .events import BLS_SCHEDULE_SOURCE, FED_SOURCE, Event
 
-# The site runs on a legacy domain that contains another company's name. This line names that
-# company only to say there is no relationship; nothing else on the site uses its name or marks.
 NON_AFFILIATION = (
     "{name} is an independent publisher. It is not affiliated with, endorsed by or sponsored by "
-    "Kalshi or any other exchange or prediction market, and it does not use their data. "
+    "any exchange or prediction market, and it does not use their data. "
     "Event dates come from US government schedules."
 )
 

@@ -1,4 +1,6 @@
-# Placard
+# Ardoise
+
+The site at https://ardoise.io. The Python package and env vars keep the working name `placard`.
 
 Honest ad space for AI agents. One small Starlette service serves the human site, the free agent
 feeds, and the ad-buying API. No exchange data is used: the events feed comes from US government
@@ -69,17 +71,13 @@ schedule. Refresh them from those pages; never type dates from memory.
 
 ## Domain and brand
 
-The site runs on kalshiflow.io for now. Only the address carries that name: the brand, copy,
-metadata, API and rate card are all Placard. The footer and `llms.txt` carry one line saying the
-site is not affiliated with Kalshi. A new domain, with a redirect from kalshiflow.io, comes later.
+The site lives at https://ardoise.io under the name Ardoise. It uses no Kalshi data, name or marks.
+kalshiflow.io is not attached to this service.
 
-## Going live (only on the owner's yes)
+## Deploying
 
-1. In Railway, add a service from this repo with root directory `placard/` (it uses `railway.toml` here).
-2. Set `PLACARD_BASE_URL=https://kalshiflow.io`, `PLACARD_ADMIN_TOKEN` (a long random value),
-   `PLACARD_DATA_DIR=/data`, and mount a volume at `/data`.
-3. Move the kalshiflow.io custom domain from the old `kalshi-flowboard` service to this one, so the
-   existing Porkbun ALIAS keeps working; update the TXT verification record if Railway asks.
-4. Check `/health`, `/`, `/llms.txt` and `/api/v1/events` on the domain.
-5. Remove the old `kalshi-flowboard` and `kalshi-flowboard-backend` services, and rotate the Kalshi
-   API key they used.
+The Railway project `placard` (service `placard`) builds from this directory with `railway.toml`.
+Set `PLACARD_BASE_URL=https://ardoise.io`, `PLACARD_ADMIN_TOKEN` (a long random value),
+`PLACARD_DATA_DIR=/data` with a volume mounted at `/data`, then check `/health`, `/`, `/llms.txt`
+and `/api/v1/events` on the domain. The old `kalshi-flowboard` services should stay off, and the
+Kalshi API key they used should be rotated.

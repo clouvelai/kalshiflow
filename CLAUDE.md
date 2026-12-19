@@ -2,15 +2,14 @@
 
 Project guidance for Claude Code. Focus: Captain agent development on Kalshi prediction markets.
 
-## Relaunch: Placard (branch `claude/placard-relaunch`)
+## Relaunch: Ardoise at ardoise.io (package `placard/`, branch `claude/placard-relaunch`)
 
 The public Flowboard is retired: it rebroadcast Kalshi API data under the Kalshi name, which the
 Kalshi Developer Agreement (sections 3, 3.1, 6.1) and brand guidelines do not allow. Its replacement
 is `placard/`, a standalone service (own pyproject, own `railway.toml`) for agent ad space. Rules:
 
-- Never show Kalshi API data, the Kalshi name, or Kalshi branding on anything public. The domain stays
-  kalshiflow.io for now (owner's choice, Dec 19 2026); the only on-site mention of Kalshi is the
-  non-affiliation line in `placard/src/placard/pages.py`.
+- Never show Kalshi API data, the Kalshi name, or Kalshi branding on anything public. The site lives at
+  ardoise.io (owner's choice, Dec 19 2026); kalshiflow.io is not attached to it.
 - Events feed dates come only from US government schedules, with sources; never from memory.
 - Ad honesty rules in `placard/src/placard/ads.py` are fixed unless the owner says otherwise.
 - Daily loop: `ops/daily-loop.md`; log every change in `ops/experiments.md`.

@@ -1,4 +1,4 @@
-"""Placard web app: the human site, the agent feeds, and the ad-buying API in one small service."""
+"""Ardoise web app: the human site, the agent feeds, and the ad-buying API in one small service."""
 
 from __future__ import annotations
 

@@ -30,11 +30,10 @@ def test_home_and_discovery():
     c, _ = make()
     r = c.get("/")
     assert r.status_code == 200
-    assert "Placard" in r.text
-    # The only mention of Kalshi is the non-affiliation line (needed while the site runs on a legacy domain).
-    disclaimer = "not affiliated with, endorsed by or sponsored by Kalshi"
-    assert disclaimer in r.text
-    assert r.text.lower().count("kalshi") == 1
+    assert "Ardoise" in r.text
+    assert "not affiliated with, endorsed by or sponsored by" in r.text
+    assert "kalshi" not in r.text.lower()
+    assert "kalshi" not in c.get("/llms.txt").text.lower()
     assert "kalshi" not in c.get("/.well-known/agent-ads.json").text.lower()
     assert "kalshi" not in c.get("/openapi.json").text.lower()
     assert c.get("/health").json()["status"] == "healthy"
