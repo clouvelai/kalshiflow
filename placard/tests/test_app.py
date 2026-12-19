@@ -199,3 +199,25 @@ def test_event_times_use_new_york_offset():
     jun = next(e for e in CALENDAR if e.id == "empsit-2027-06-04")
     assert event_jsonld(s, jan)["startDate"] == "2027-01-08T08:30:00-05:00"
     assert event_jsonld(s, jun)["startDate"] == "2027-06-04T08:30:00-04:00"
+
+
+def test_page_views_and_public_daily_stats():
+    c, store = make()
+    c.get("/", headers={"User-Agent": "Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)"})
+    c.get("/llms.txt", headers={"User-Agent": "ClaudeBot/1.0"})
+    c.get("/events/empsit-2027-01-08", headers={"User-Agent": "Mozilla/5.0 Safari"})
+    c.get("/api/v1/events", headers={"User-Agent": "Claude-User", "X-Agent-Key": "secret-key"})
+    # The daily loop's own checks are not counted.
+    c.get("/", headers={"User-Agent": "overtad-daily-loop/1.0"})
+    c.get("/api/v1/events", headers={"User-Agent": "overtad-daily-loop/1.0"})
+
+    day = c.get("/api/v1/stats/daily").json()["days"][-1]
+    assert day["page_views"] == 3
+    assert day["page_views_by_agent"] == {"openai-crawler": 1, "anthropic-crawler": 1, "browser": 1}
+    assert day["page_views_by_path"]["/events/:id"] == 1
+    assert day["ai_page_views"] == 2
+    assert day["requests"] == 1 and day["requests_by_agent"] == {"anthropic-agent": 1}
+    assert "distinct_keys" not in day
+    body = c.get("/api/v1/stats/daily").text
+    assert "secret-key" not in body and "bk_" not in body
+    assert store.public_stats()["agent_requests"] == 1

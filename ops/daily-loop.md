@@ -1,27 +1,102 @@
-# Daily loop runbook
+# Overtad daily loop: spec for an unattended run
 
-Run once a day. One change per day, so cause and effect stay readable.
+This file is the whole brief for the scheduled daily run. The run has GitHub access to
+`clouvelai/kalshiflow` and outbound HTTPS to `overtad.com`. It has no access to the owner's Mac,
+to Railway, to the admin token, or to any payment account. One change a day, so cause and effect
+stay readable.
 
-1. **Read metrics.** `GET $PLACARD_BASE_URL/api/v1/admin/metrics?days=14` with the admin token.
-   Note yesterday vs. the day before and vs. the 7-day average for: requests, distinct keys,
-   fill rate, revenue, revenue per 1,000 requests, CTR, quote-to-booking rate.
-2. **Judge yesterday's change** (last entry in `experiments.md`): keep, revert or scale. Write the
-   result into that entry.
-3. **Pick one change** from the allowed list, aimed at the weakest number:
-   - low requests: improve or add feed content, improve llms.txt, list the feed somewhere new
-   - low fill rate: house-ad copy that sells the inventory, adjust prices down
-   - high fill rate (over 80%): raise prices
-   - low quote-to-booking: simplify the booking response or docs
-4. **Ship it** on a branch with tests passing, open a PR, and note it in `experiments.md`.
-5. **Report** in five lines: the numbers, yesterday's verdict, today's change, anything that needs the owner.
+## Where things are
 
-## Allowed without asking
+- Site code: `placard/` (Python package `placard`, brand Overtad). Tests: `cd placard && uv run pytest`.
+- Deploy branch: `claude/placard-relaunch`. Railway builds and deploys every push to it that touches
+  `placard/` (see "Deploy setting" below). PR #1 stays a draft.
+- Measurement script: `ops/check_site.py`. Snapshots: `ops/metrics/YYYY-MM-DD.json`.
+- Change log: `ops/experiments.md` (newest first). Read it first: it is the memory between runs.
 
-Price multiplier within plus or minus 20% a day; house-ad copy; feed content and explainers
-(sourced dates only); site copy; which placements are offered; small API fixes with passing tests.
+## 1. Measure (about 2 minutes)
 
-## Needs the owner's yes
+Run `python3 ops/check_site.py --base https://overtad.com --out ops/metrics`. It reads only public URLs
+and identifies itself as `overtad-daily-loop`, which the site does not count.
 
-Messages to any person (advertiser outreach), spending money, changes to the honesty rules or
-creative policy, new data sources with unclear terms, DNS or domain changes, deploys until the
-owner says deploys are routine.
+| Number | Source | Meaning |
+| --- | --- | --- |
+| Page views, by path | `/api/v1/stats/daily` `page_views_by_path` | Human and crawler reach |
+| AI crawler and agent views | `/api/v1/stats/daily` `page_views_by_agent`, `ai_page_views` | AEO: are answer engines reading us |
+| Feed requests, by agent class | `/api/v1/stats/daily` `requests`, `requests_by_agent` | Agents using the free feed |
+| Ads served, paid share | `impressions`, `paid_impressions`, `fill_rate` | Inventory and how much of it sells |
+| Clicks, renders | `clicks`, `rendered`, `ctr` | Ad quality |
+| Quotes, bookings, activations | `quotes`, `bookings`, `activations`, `quote_to_booking` | Buyer funnel |
+| Revenue | `revenue_usd`, `revenue_per_1k_requests` | The number the loop maximizes |
+| AEO health | snapshot `checks` and `failures` | JSON-LD present, sitemap parses, robots allows, pages 200, speed in ms |
+
+Compare the last full day with the day before and with the 7-day average from earlier snapshots.
+Counts reset on each deploy unless the service has a volume (see "Owner setup"); when a day looks
+like a reset, compare snapshot totals instead of daily rows, and say so in the log.
+
+## 2. Judge yesterday's change
+
+Open the newest entry in `ops/experiments.md`. Write its result under it: the metric it targeted,
+before and after, and the verdict: keep, revert or extend. Revert with a new commit, never a force push.
+
+## 3. Pick exactly one change
+
+Fix any snapshot `failures` first: they come before growth. Otherwise aim at the weakest stage:
+
+| If | Then try one of |
+| --- | --- |
+| Few AI crawler or agent views | Add a sourced explainer page; improve `llms.txt` wording; add JSON-LD fields; make pages faster |
+| Views but few feed requests | Make the API more visible on pages; add an example to `llms.txt`; add a feed filter agents ask for |
+| Requests but low paid fill | Sharpen house-ad copy that sells the space; add a founding-advertiser offer line on the site |
+| Fill above 80% | Raise base prices in `ads.py` by at most 20% |
+| Quotes but no bookings | Simplify the booking response, docs or examples |
+| Calendar runs out within 60 days | Add the next official release dates, read from the Federal Reserve and BLS pages, with sources |
+
+Allowed without asking: site copy and page structure, new sourced content pages, `llms.txt`,
+structured data, house-ad copy, base prices within 20% a day, feed fields that add data, bug fixes,
+tests, the measurement script.
+
+Not allowed in this run (open a separate branch and PR for the owner instead, and note it in the log):
+changes to the honesty rules or creative policy in `ads.py` (disclosure fields, model-instruction
+filter, blocked categories); payment settings; anything that sends a message to a person; new data
+sources whose terms aren't clearly public domain or openly licensed; any Kalshi data, name or marks;
+deleting data; new dependencies; changes under `backend/` or `frontend/`.
+
+Event dates are copied only from the official pages, never written from memory.
+
+## 4. Ship
+
+1. Make the change with a test that covers it. Run `cd placard && uv run pytest`; all tests must pass.
+2. Commit on `claude/placard-relaunch` with a message that names the target metric. Push.
+3. Wait about 3 minutes, then run `ops/check_site.py` again. If the site is down or a check that
+   passed this morning now fails, revert the commit, push, and record it.
+4. Add the entry to `ops/experiments.md`: date, change, target metric, expected effect. Commit the
+   day's snapshot in the same push.
+
+## 5. Report
+
+Five lines for the owner: yesterday's key numbers against the 7-day average, the verdict on
+yesterday's change, today's change, any failure found, and anything that needs the owner.
+
+## Guardrails
+
+- One change per day. No growth change on a day the site failed a check that could not be fixed.
+- Never force-push, rewrite history, merge PR #1, or touch `main`.
+- Never weaken the ad labels: every ad keeps `paid`, `label`, `advertiser`, `disclosure`, and stays out of `data`.
+- Never contact advertisers or anyone else; draft outreach in the log for the owner instead.
+- Never add tracking of individuals. Counts stay aggregate; agent classes come from User-Agent strings.
+
+## Deploy setting (owner, once)
+
+In Railway, project `placard`, service `placard`, Settings:
+
+1. Source: connect GitHub repo `clouvelai/kalshiflow`, branch `claude/placard-relaunch`.
+2. Root Directory: `/placard`.
+3. Config-as-code file path: `/placard/railway.toml`.
+
+Railway then redeploys on every push to that branch that changes files under `placard/`
+(`watchPatterns` in `railway.toml`). Keep the existing variables, including `PLACARD_BASE_URL`.
+
+## Owner setup the loop depends on
+
+- A volume mounted at `/data` and `PLACARD_DATA_DIR=/data`, so counts survive deploys.
+- Outbound access to `overtad.com` for the scheduled run's environment.

@@ -32,6 +32,30 @@ def _today() -> datetime:
     return datetime.now(timezone.utc)
 
 
+_TRACKED_PREFIXES = ("/events", "/llms", "/.well-known/", "/feed.json", "/sitemap.xml", "/robots.txt",
+                     "/openapi.json")
+
+
+class PageViewMiddleware:
+    """Counts GET requests to public pages and machine-readable documents, by agent class."""
+
+    def __init__(self, app, store: Store) -> None:
+        self.app = app
+        self.store = store
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope.get("method") == "GET":
+            path = scope.get("path", "")
+            if path == "/" or path.startswith(_TRACKED_PREFIXES):
+                ua = ""
+                for k, v in scope.get("headers", []):
+                    if k == b"user-agent":
+                        ua = v.decode("latin-1")
+                        break
+                self.store.record_page_view(path, ua)
+        await self.app(scope, receive, send)
+
+
 def _cached(resp: Response, seconds: int = 300) -> Response:
     resp.headers["Cache-Control"] = f"public, max-age={seconds}"
     return resp
@@ -241,6 +265,14 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
     async def stats(request: Request) -> Response:
         return JSONResponse(store.public_stats())
 
+    async def stats_daily(request: Request) -> Response:
+        try:
+            days = int(request.query_params.get("days", "30"))
+        except ValueError:
+            days = 30
+        return JSONResponse({"days": store.public_daily(max(1, min(days, 90))),
+                             "note": "Aggregate counts only. Agent classes come from User-Agent strings."})
+
     # -- admin ---------------------------------------------------------------------------------
     async def admin_metrics(request: Request) -> Response:
         if not is_admin(request):
@@ -287,11 +319,13 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
         Route(f"{API}/bookings/{{booking_id}}", booking_delivery),
         Route(f"{API}/impressions/{{impression_id}}/rendered", rendered, methods=["POST"]),
         Route(f"{API}/stats", stats),
+        Route(f"{API}/stats/daily", stats_daily),
         Route(f"{API}/admin/metrics", admin_metrics),
         Route(f"{API}/admin/bookings/{{booking_id}}/activate", admin_activate, methods=["POST"]),
         Route("/r/{ad_id}", click),
     ]
-    middleware = [Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"],
+    middleware = [Middleware(PageViewMiddleware, store=store),
+                  Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"],
                              allow_headers=["*"])]
     app = Starlette(routes=routes, middleware=middleware)
     app.state.store = store

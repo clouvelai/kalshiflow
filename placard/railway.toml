@@ -1,6 +1,10 @@
+# In Railway service settings: Root Directory = /placard, Config-as-code path = /placard/railway.toml.
+[build]
+# Only changes under placard/ trigger a deploy (patterns are matched from the repository root).
+watchPatterns = ["/placard/**"]
+
 [deploy]
 startCommand = "uv run uvicorn placard.app:app --host 0.0.0.0 --port $PORT"
 healthcheckPath = "/health"
 healthcheckTimeout = 120
 restartPolicyType = "on_failure"
-watchPaths = ["src/**", "pyproject.toml"]

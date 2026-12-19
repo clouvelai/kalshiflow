@@ -24,27 +24,61 @@ def _day(ts: float) -> str:
     return datetime.fromtimestamp(ts, tz=timezone.utc).date().isoformat()
 
 
+# Order matters: specific crawler and agent names before generic ones.
+_AGENT_PATTERNS = [
+    ("overtad-daily-loop", "self"),
+    ("gptbot", "openai-crawler"),
+    ("oai-searchbot", "openai-search"),
+    ("chatgpt-user", "openai-agent"),
+    ("claudebot", "anthropic-crawler"),
+    ("claude-searchbot", "anthropic-search"),
+    ("claude-user", "anthropic-agent"),
+    ("perplexitybot", "perplexity-crawler"),
+    ("perplexity-user", "perplexity-agent"),
+    ("google-extended", "google-ai"),
+    ("googlebot", "google-search"),
+    ("bingbot", "bing-search"),
+    ("applebot", "apple"),
+    ("ccbot", "common-crawl"),
+    ("amazonbot", "amazon"),
+    ("meta-externalagent", "meta"),
+    ("bytespider", "bytedance"),
+    ("duckassistbot", "duckduckgo"),
+    ("claude", "anthropic-agent"),
+    ("anthropic", "anthropic-agent"),
+    ("openai", "openai-agent"),
+    ("gpt", "openai-agent"),
+    ("gemini", "google-ai"),
+    ("perplexity", "perplexity-agent"),
+    ("mcp", "mcp-client"),
+    ("python", "script"),
+    ("curl", "script"),
+    ("node", "script"),
+    ("httpx", "script"),
+    ("go-http-client", "script"),
+    ("bot", "other-bot"),
+    ("spider", "other-bot"),
+    ("crawl", "other-bot"),
+    ("mozilla", "browser"),
+]
+
+AI_CLASSES = {c for _, c in _AGENT_PATTERNS if c.split("-")[0] in
+              {"openai", "anthropic", "perplexity", "google", "meta", "amazon", "apple", "bytedance",
+               "duckduckgo", "common", "mcp"} and c != "google-search"}
+
+
 def agent_class(user_agent: str) -> str:
     ua = (user_agent or "").lower()
-    for needle, name in [
-        ("claude", "claude"),
-        ("anthropic", "claude"),
-        ("gpt", "openai"),
-        ("openai", "openai"),
-        ("chatgpt", "openai"),
-        ("gemini", "google"),
-        ("google", "google"),
-        ("perplexity", "perplexity"),
-        ("mcp", "mcp-client"),
-        ("python", "script"),
-        ("curl", "script"),
-        ("node", "script"),
-        ("httpx", "script"),
-        ("mozilla", "browser"),
-    ]:
+    for needle, name in _AGENT_PATTERNS:
         if needle in ua:
             return name
     return "other"
+
+
+def path_group(path: str) -> str:
+    if path.startswith("/events/"):
+        return "/events/:id"
+    return path
 
 
 class Store:
@@ -102,10 +136,18 @@ class Store:
 
     # -- writes --------------------------------------------------------------------------------
     def record_request(self, endpoint: str, api_key: str, user_agent: str) -> None:
+        if agent_class(user_agent) == "self":
+            return
         self._record({
             "type": "request", "ts": _now(), "endpoint": endpoint,
             "key": _hash_key(api_key), "agent": agent_class(user_agent),
         })
+
+    def record_page_view(self, path: str, user_agent: str) -> None:
+        cls = agent_class(user_agent)
+        if cls == "self":
+            return
+        self._record({"type": "page_view", "ts": _now(), "path": path_group(path), "agent": cls})
 
     def record_quote(self, quote: dict) -> None:
         self._record({"type": "quote", "ts": _now(), "placement_id": quote["placement_id"],
@@ -137,6 +179,8 @@ class Store:
     def record_impression(self, ad_id: str, booking_id: str | None, placement_id: str,
                           api_key: str, user_agent: str, endpoint: str) -> str:
         impression_id = "im_" + secrets.token_hex(8)
+        if agent_class(user_agent) == "self":
+            return impression_id
         key = _hash_key(api_key)
         # One counted impression per key, ad and endpoint per minute; extra calls are served but flagged.
         bucket = (key, ad_id, endpoint, int(_now() // 60))
@@ -208,11 +252,17 @@ class Store:
             "booked_revenue_usd": round(revenue, 2),
         }
 
+    def public_daily(self, days: int = 30) -> list[dict]:
+        """Aggregate-only daily numbers, safe to publish: counts and classes, no keys or bookings."""
+        private = {"distinct_keys"}
+        return [{k: v for k, v in row.items() if k not in private} for row in self.daily_metrics(days)]
+
     def daily_metrics(self, days: int = 14) -> list[dict]:
         rows: dict[str, dict[str, Any]] = defaultdict(lambda: {
             "requests": 0, "keys": set(), "agents": Counter(), "impressions": 0, "paid_impressions": 0,
             "duplicates": 0, "rendered": 0, "clicks": 0, "quotes": 0, "bookings": 0,
-            "activations": 0, "revenue_usd": 0.0,
+            "activations": 0, "revenue_usd": 0.0, "page_views": 0, "views_by_agent": Counter(),
+            "views_by_path": Counter(),
         })
         for e in self.events:
             r = rows[_day(e["ts"])]
@@ -228,6 +278,10 @@ class Store:
                     r["impressions"] += 1
                     if e.get("booking_id"):
                         r["paid_impressions"] += 1
+            elif t == "page_view":
+                r["page_views"] += 1
+                r["views_by_agent"][e["agent"]] += 1
+                r["views_by_path"][e["path"]] += 1
             elif t == "rendered":
                 r["rendered"] += 1
             elif t == "click":
@@ -263,6 +317,10 @@ class Store:
                 "revenue_usd": round(r["revenue_usd"], 2),
                 "revenue_per_1k_requests": round(1000 * r["revenue_usd"] / r["requests"], 2)
                 if r["requests"] else 0.0,
+                "page_views": r["page_views"],
+                "page_views_by_agent": dict(r["views_by_agent"]),
+                "page_views_by_path": dict(r["views_by_path"]),
+                "ai_page_views": sum(v for k, v in r["views_by_agent"].items() if k in AI_CLASSES),
             })
         return out
 

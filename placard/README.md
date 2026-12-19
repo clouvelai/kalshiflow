@@ -34,6 +34,7 @@ uv run pytest
 | `POST /api/v1/impressions/{id}/rendered` | Agent says it showed the ad |
 | `GET /r/{ad_id}` | Tracked click redirect (known ads only) |
 | `GET /api/v1/stats` | Public totals |
+| `GET /api/v1/stats/daily` | Public daily aggregates: page views and feed requests by agent class, ads, funnel, revenue |
 | `GET /api/v1/admin/metrics` | Daily metrics for the daily loop (Bearer admin token) |
 | `POST /api/v1/admin/bookings/{id}/activate` | Mark a booking paid (Bearer admin token) |
 
