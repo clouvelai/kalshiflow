@@ -13,7 +13,7 @@ def _env(name: str, default: str = "") -> str:
 @dataclass(frozen=True)
 class Settings:
     # Brand. The name is a working name until the domain decision is made.
-    site_name: str = field(default_factory=lambda: _env("PLACARD_SITE_NAME", "Ardoise"))
+    site_name: str = field(default_factory=lambda: _env("PLACARD_SITE_NAME", "Overtad"))
     tagline: str = field(
         default_factory=lambda: _env("PLACARD_TAGLINE", "Honest ad space for AI agents")
     )

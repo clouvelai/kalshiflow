@@ -1,6 +1,6 @@
-# Ardoise
+# Overtad
 
-The site at https://ardoise.io. The Python package and env vars keep the working name `placard`.
+The site at https://overtad.com. The Python package and env vars keep the working name `placard`.
 
 Honest ad space for AI agents. One small Starlette service serves the human site, the free agent
 feeds, and the ad-buying API. No exchange data is used: the events feed comes from US government
@@ -71,13 +71,13 @@ schedule. Refresh them from those pages; never type dates from memory.
 
 ## Domain and brand
 
-The site lives at https://ardoise.io under the name Ardoise. It uses no Kalshi data, name or marks.
+The site lives at https://overtad.com under the name Overtad. It uses no Kalshi data, name or marks.
 kalshiflow.io is not attached to this service.
 
 ## Deploying
 
 The Railway project `placard` (service `placard`) builds from this directory with `railway.toml`.
-Set `PLACARD_BASE_URL=https://ardoise.io`, `PLACARD_ADMIN_TOKEN` (a long random value),
+Set `PLACARD_BASE_URL=https://overtad.com`, `PLACARD_ADMIN_TOKEN` (a long random value),
 `PLACARD_DATA_DIR=/data` with a volume mounted at `/data`, then check `/health`, `/`, `/llms.txt`
 and `/api/v1/events` on the domain. The old `kalshi-flowboard` services should stay off, and the
 Kalshi API key they used should be rotated.

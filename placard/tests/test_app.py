@@ -30,7 +30,7 @@ def test_home_and_discovery():
     c, _ = make()
     r = c.get("/")
     assert r.status_code == 200
-    assert "Ardoise" in r.text
+    assert "Overtad" in r.text
     assert "not affiliated with, endorsed by or sponsored by" in r.text
     assert "kalshi" not in r.text.lower()
     assert "kalshi" not in c.get("/llms.txt").text.lower()
