@@ -14,6 +14,10 @@ is `placard/`, a standalone service (own pyproject, own `railway.toml`) for agen
 - Ad honesty rules in `placard/src/placard/ads.py` are fixed unless the owner says otherwise.
 - Daily loop: `ops/daily-loop.md`; log every change in `ops/experiments.md`.
 - Tests: `cd placard && uv run pytest`.
+- RFH (Request for Human): spec and reference code live in `rfh/`; Overtad carries a vendored copy at
+  `placard/src/placard/rfh` (run `rfh/scripts/vendor_into_overtad.sh` after editing `rfh/python/rfh`).
+  Overtad's RFH provider is a sandbox only. Never switch it to live, add real workers or take real
+  payments for it without the owner's yes.
 
 ## Project Overview
 

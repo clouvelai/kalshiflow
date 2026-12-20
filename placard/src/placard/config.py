@@ -44,6 +44,10 @@ class Settings:
         default_factory=lambda: float(_env("PLACARD_PRICE_MULTIPLIER", "1.0") or "1.0")
     )
 
+    # RFH (request for human) sandbox: base64url 32-byte Ed25519 seed for signing receipts. Empty = a new
+    # key each boot (sandbox receipts then stop verifying after a restart).
+    rfh_key_seed: str = field(default_factory=lambda: _env("PLACARD_RFH_KEY_SEED", ""))
+
     @property
     def payments_enabled(self) -> bool:
         return bool(self.x402_pay_to or self.invoice_email)

@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://overtad.com/rfh/schemas/0.1/common.schema.json",
+  "title": "RFH common definitions",
+  "$defs": {
+    "money": {
+      "type": "object",
+      "required": ["amount", "currency"],
+      "properties": {
+        "amount": {"type": "string", "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,6})?$"},
+        "currency": {"type": "string", "pattern": "^[A-Z]{3}$"}
+      },
+      "additionalProperties": false
+    },
+    "timestamp": {"type": "string", "format": "date-time"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "decimal_string": {"type": "string", "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"},
+    "kind": {
+      "type": "string",
+      "anyOf": [
+        {"enum": ["observe", "verify", "judge", "call", "errand", "witness", "create"]},
+        {"pattern": "^https?://"}
+      ]
+    },
+    "state": {
+      "enum": ["quoted", "rejected", "open", "assigned", "submitted", "approved",
+               "completed", "disputed", "refunded", "cancelled", "expired"]
+    },
+    "gate": {"enum": ["accept", "release"]},
+    "location": {
+      "type": "object",
+      "properties": {
+        "address": {"type": "string", "maxLength": 500},
+        "lat": {"$ref": "#/$defs/decimal_string"},
+        "lng": {"$ref": "#/$defs/decimal_string"},
+        "radius_m": {"type": "integer", "minimum": 0},
+        "region": {"type": "string", "description": "ISO 3166-2 code, e.g. US-NY"}
+      },
+      "additionalProperties": false
+    },
+    "deliverable_type": {
+      "enum": ["text", "choice", "number", "boolean", "image", "audio", "video", "file", "location"]
+    },
+    "error": {
+      "type": "object",
+      "required": ["error"],
+      "properties": {
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "properties": {
+            "code": {"type": "string"},
+            "message": {"type": "string"},
+            "policy": {"type": "string"},
+            "details": {}
+          }
+        }
+      }
+    }
+  }
+}

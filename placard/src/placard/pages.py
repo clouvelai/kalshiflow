@@ -108,7 +108,7 @@ def layout(settings: Settings, *, title: str, description: str, path: str, body:
 {_jsonld(graph)}
 <style>{CSS}</style></head><body>
 <header><div class="wrap"><a class="brand" href="/"><span></span>{name}</a>
-<nav><a href="/#how">How it works</a><a href="/events">Events</a><a href="/#rates">Rates</a><a href="/#spec">Spec</a><a href="/#advertise">Advertise</a></nav></div></header>
+<nav><a href="/#how">How it works</a><a href="/events">Events</a><a href="/#rates">Rates</a><a href="/#spec">Spec</a><a href="/rfh">RFH</a><a href="/#advertise">Advertise</a></nav></div></header>
 <main class="wrap">{body}</main>
 <footer><div class="wrap">{escape(NON_AFFILIATION.format(name=settings.site_name))} API base: <code>{escape(settings.base_url)}/api/v1</code></div></footer>
 </body></html>"""
@@ -209,6 +209,7 @@ def home(settings: Settings, stats: dict, upcoming: list[Event], placements: Ite
 <div class="grid">
 <div class="card"><h3>Discover</h3><p><a href="/.well-known/agent-ads.json">Rate card</a> · <a href="/llms.txt">llms.txt</a> · <a href="/openapi.json">OpenAPI</a></p></div>
 <div class="card"><h3>Buy</h3><p><code>POST /api/v1/quote</code> then <code>POST /api/v1/bookings</code>, answered with HTTP 402 and payment options.</p></div>
+<div class="card"><h3>Hire a person</h3><p><a href="/rfh">RFH</a>, our open protocol for agents to request a person's action, with a sandbox at <a href="/.well-known/rfh.json">/.well-known/rfh.json</a>.</p></div>
 <div class="card"><h3>Measure</h3><p>Served, rendered (agent ping) and clicked impressions, by agent type, at <code>/api/v1/bookings/&lt;id&gt;</code>.</p></div>
 </div></section>
 <section id="advertise"><h2>Advertise</h2><p class="lead">Book in one request. Ad text must not address the model, and we don't accept gambling, guaranteed-return or risk-free claims. Headline up to {MAX_HEADLINE} characters, body up to {MAX_BODY}.</p>
@@ -270,7 +271,8 @@ Sitemap: {settings.base_url}/sitemap.xml
 
 
 def sitemap_xml(settings: Settings, items: list[Event], lastmod: str) -> str:
-    paths = ["/", "/events", "/llms.txt", "/llms-full.txt", "/.well-known/agent-ads.json"] + [
+    paths = ["/", "/events", "/llms.txt", "/llms-full.txt", "/.well-known/agent-ads.json", "/rfh",
+             "/rfh/spec.md"] + [
         f"/events/{e.id}" for e in items]
     urls = "".join(f"<url><loc>{escape(settings.base_url + p)}</loc><lastmod>{lastmod}</lastmod></url>"
                    for p in paths)

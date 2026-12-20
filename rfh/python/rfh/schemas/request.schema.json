@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://overtad.com/rfh/schemas/0.1/request.schema.json",
+  "title": "RFH request",
+  "type": "object",
+  "required": ["rfh_version", "kind", "title", "instructions", "deliverables", "acceptance",
+               "deadline", "budget", "payment", "requester", "policy_ack"],
+  "properties": {
+    "rfh_version": {"type": "string", "pattern": "^0\\.1(\\.[0-9]+)?$"},
+    "kind": {"$ref": "common.schema.json#/$defs/kind"},
+    "title": {"type": "string", "minLength": 3, "maxLength": 200},
+    "instructions": {"type": "string", "minLength": 3, "maxLength": 8000},
+    "location": {"$ref": "common.schema.json#/$defs/location"},
+    "deliverables": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "description", "required"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,40}$"},
+          "type": {"$ref": "common.schema.json#/$defs/deliverable_type"},
+          "description": {"type": "string", "maxLength": 1000},
+          "required": {"type": "boolean"},
+          "options": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 50}
+        },
+        "additionalProperties": false,
+        "if": {"properties": {"type": {"const": "choice"}}},
+        "then": {"required": ["options"]}
+      }
+    },
+    "acceptance": {
+      "type": "object",
+      "required": ["method"],
+      "properties": {
+        "method": {"enum": ["requester_review", "auto", "second_human"]},
+        "review_window_s": {"type": "integer", "minimum": 60, "maximum": 1209600},
+        "criteria": {"type": "string", "maxLength": 2000}
+      },
+      "additionalProperties": false
+    },
+    "deadline": {"$ref": "common.schema.json#/$defs/timestamp"},
+    "budget": {
+      "type": "object",
+      "required": ["max"],
+      "properties": {"max": {"$ref": "common.schema.json#/$defs/money"}},
+      "additionalProperties": false
+    },
+    "payment": {
+      "type": "object",
+      "required": ["gate"],
+      "properties": {"gate": {"$ref": "common.schema.json#/$defs/gate"}},
+      "additionalProperties": false
+    },
+    "requester": {
+      "type": "object",
+      "required": ["agent", "principal"],
+      "properties": {
+        "agent": {
+          "type": "object",
+          "required": ["name"],
+          "properties": {
+            "name": {"type": "string", "maxLength": 200},
+            "url": {"type": "string", "format": "uri"},
+            "id": {"type": "string", "maxLength": 200}
+          },
+          "additionalProperties": false
+        },
+        "principal": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {"enum": ["individual", "organization", "undisclosed"]},
+            "name": {"type": "string", "maxLength": 200},
+            "contact": {"type": "string", "maxLength": 200}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "policy_ack": {"type": "string"},
+    "private": {"type": "object", "maxProperties": 20},
+    "callback_url": {"type": "string", "format": "uri", "pattern": "^https://"},
+    "metadata": {"type": "object", "maxProperties": 20}
+  },
+  "additionalProperties": false
+}

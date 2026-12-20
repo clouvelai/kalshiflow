@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
+## 2026-12-20: RFH (Request for Human) sandbox on Overtad
+- Change: new open protocol RFH (spec in `rfh/`), published at `/rfh`, `/rfh/spec.md`, `/rfh/schemas/0.1/*`,
+  with a sandbox provider at `/.well-known/rfh.json` and `/rfh/v1`. Owner asked for it (Dec 19 23:51 UTC).
+  Sandbox only: no money moves, proofs are synthetic. Going live needs real workers and the owner's yes.
+- Target: new agent traffic to Overtad (count `/rfh` and `/.well-known/rfh.json` hits in `/api/v1/stats/daily`).
+- Expected: a few agent and crawler hits a day at first.
+- Result: judge on the next daily run.
+
 ## 2026-12-19: Measurement for the daily loop
 - Change: page-view counting by agent class (AI crawlers named), public `/api/v1/stats/daily`,
   `ops/check_site.py` snapshots, deploy watch pattern fixed for Railway.

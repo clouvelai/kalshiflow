@@ -14,12 +14,12 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from . import ads, events, pages, payments
+from . import ads, events, pages, payments, rfh_site
 from .config import Settings, load_settings
 from .store import Store
 
 API = "/api/v1"
-VERSION = "0.2.0"  # bump on each release; /health reports it with the deployed commit
+VERSION = "0.3.0"  # bump on each release; /health reports it with the deployed commit
 
 
 def _key(request: Request) -> str:
@@ -34,7 +34,7 @@ def _today() -> datetime:
     return datetime.now(timezone.utc)
 
 
-_TRACKED_PREFIXES = ("/events", "/llms", "/.well-known/", "/feed.json", "/sitemap.xml", "/robots.txt",
+_TRACKED_PREFIXES = ("/events", "/llms", "/.well-known/", "/rfh", "/feed.json", "/sitemap.xml", "/robots.txt",
                      "/openapi.json")
 
 
@@ -70,6 +70,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     rpc = rpc or payments.http_rpc(settings.base_rpc_url)
     house = ads.house_ads(settings.site_name, settings.base_url)
     house_by_id = {h["id"]: h for h in house}
+    rfh_provider = rfh_site.build_provider(settings)
 
     def is_admin(request: Request) -> bool:
         if not settings.admin_token:
@@ -126,11 +127,12 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
                                     media_type="application/feed+json"))
 
     async def llms_full(request: Request) -> Response:
-        return _cached(PlainTextResponse(pages.llms_full_txt(settings, _all_upcoming())))
+        return _cached(PlainTextResponse(pages.llms_full_txt(settings, _all_upcoming())
+                                         + rfh_site.llms_section(settings)))
 
     # -- agent discovery -----------------------------------------------------------------------
     async def llms_txt(request: Request) -> Response:
-        return _cached(PlainTextResponse(pages.llms_txt(settings)))
+        return _cached(PlainTextResponse(pages.llms_txt(settings) + rfh_site.llms_section(settings)))
 
     async def rate_card(request: Request) -> Response:
         return JSONResponse(pages.rate_card(settings))
@@ -347,6 +349,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         Route(f"{API}/admin/metrics", admin_metrics),
         Route(f"{API}/admin/bookings/{{booking_id}}/activate", admin_activate, methods=["POST"]),
         Route("/r/{ad_id}", click),
+        *rfh_site.routes(settings, rfh_provider),
     ]
     middleware = [Middleware(PageViewMiddleware, store=store),
                   Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"],
@@ -354,6 +357,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     app = Starlette(routes=routes, middleware=middleware)
     app.state.store = store
     app.state.settings = settings
+    app.state.rfh = rfh_provider
     return app
 
 
