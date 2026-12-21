@@ -2,7 +2,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from placard.app import create_app
-from placard.ads import check_creative, quote
+from placard.ads import PLACEMENTS, check_creative, house_ads, quote
 from placard.config import Settings
 from placard.store import Store
 
@@ -297,3 +297,20 @@ def test_event_page_shows_feed_example():
     assert "https://placard.test/api/v1/events?kind=inflation&amp;limit=3" in page
     for field in ("paid", "label", "advertiser", "disclosure"):
         assert f"&quot;{field}&quot;" in page.split('id="for-agents"')[1]
+
+
+def test_house_ad_sells_space_with_live_prices():
+    for multiplier, result_price in [(1.0, "6 USD"), (1.2, "7.20 USD")]:
+        assert PLACEMENTS["sponsored-result"].price(multiplier) == float(result_price.split()[0])
+        ad = {h["id"]: h for h in house_ads("Overtad", "https://placard.test", multiplier)}["house-advertise"]
+        assert f"from {result_price} per 1,000 impressions" in ad["body"]
+        assert "minimum" in ad["body"]
+        assert check_creative(ad) == []
+    c, _ = make()
+    for _ in range(200):
+        ad = c.get("/api/v1/events?limit=1").json()["sponsored"]
+        if ad["ad_id"] == "house-advertise":
+            break
+    assert ad["ad_id"] == "house-advertise"
+    assert "6 USD per 1,000 impressions" in ad["body"] and "15 USD a day" in ad["body"]
+    assert ad["paid"] is False and ad["label"] == "From the publisher"

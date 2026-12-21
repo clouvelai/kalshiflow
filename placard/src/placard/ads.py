@@ -191,13 +191,24 @@ def render_ad(ad_id: str, creative: dict, placement_id: str, click_url: str, imp
     }
 
 
-def house_ads(site_name: str, base_url: str) -> list[dict]:
+def _usd(x: float) -> str:
+    """Whole amounts without decimals (15), others with two (7.20)."""
+    return f"{x:.0f}" if float(x).is_integer() else f"{x:.2f}"
+
+
+def house_ads(site_name: str, base_url: str, multiplier: float = 1.0) -> list[dict]:
+    result_price = _usd(PLACEMENTS["sponsored-result"].price(multiplier))
+    feed_price = _usd(PLACEMENTS["feed-sponsorship"].price(multiplier))
     return [
         {
             "id": "house-advertise",
             "advertiser": site_name,
             "headline": f"Reach AI agents directly with {site_name}",
-            "body": "Labeled sponsored results inside feeds agents call. Book by API from 10 USD.",
+            "body": (
+                f"Your labeled result in agent feeds from {result_price} USD per 1,000 impressions, "
+                f"or the whole feed for {feed_price} USD a day. {_usd(MIN_BOOKING_USD)} USD minimum. "
+                "Quote and book by API; pay in USDC on Base or by invoice."
+            ),
             "url": f"{base_url}/#advertise",
         },
         {

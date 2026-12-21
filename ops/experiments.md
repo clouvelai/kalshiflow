@@ -2,12 +2,20 @@
 
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
-## Queued (ready on branch `loop/event-page-feed-example`): feed example on event pages
+## 2026-12-21: House ad states live prices and how to book
+- Change: the publisher's own "advertise here" ad now says what the space costs, read live from the
+  rate card: sponsored result from 6 USD per 1,000 impressions, the whole feed for 15 USD a day,
+  10 USD minimum, quote and book by API, pay in USDC on Base or by invoice. Label, `paid` and
+  disclosure unchanged.
+- Target: quotes per house-ad click. Dec 19 to 21: 31 clicks, 0 quotes.
+- Expected: at least one quote within a few days from buyers who now see a price before clicking.
+- Result: judge on the next daily run.
+
+## 2026-12-21: Feed example on event pages (shipped as build 3f64d03)
 - Change: each event page gets a "For agents" box with the one free call that returns that kind of
   event as JSON, and a sample response showing the separate labeled ad.
-- Target: feed requests per event-page view. Dec 20: 170 event-page views, 34 feed requests.
-- Expected: more feed requests (and so more ad impressions) from agents that land on event pages.
-- To ship: merge into `claude/placard-relaunch` after `cd placard && uv run pytest` passes.
+- Target: feed requests per event-page view. Dec 20 baseline: 170 event-page views, 34 feed requests.
+- Partial Dec 21 result: 400 views, 12 feed requests. Too early to call; judge on Dec 22.
 
 ## 2026-12-20: RFH (Request for Human) sandbox on Overtad
 - Change: new open protocol RFH (spec in `rfh/`), published at `/rfh`, `/rfh/spec.md`, `/rfh/schemas/0.1/*`,

@@ -68,7 +68,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     settings = settings or load_settings()
     store = store or Store(settings.data_dir)
     rpc = rpc or payments.http_rpc(settings.base_rpc_url)
-    house = ads.house_ads(settings.site_name, settings.base_url)
+    house = ads.house_ads(settings.site_name, settings.base_url, settings.price_multiplier)
     house_by_id = {h["id"]: h for h in house}
     rfh_provider = rfh_site.build_provider(settings)
 
