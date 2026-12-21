@@ -295,3 +295,5 @@ def test_event_page_shows_feed_example():
     page = c.get("/events/cpi-2027-01-13").text
     assert 'id="for-agents"' in page
     assert "https://placard.test/api/v1/events?kind=inflation&amp;limit=3" in page
+    for field in ("paid", "label", "advertiser", "disclosure"):
+        assert f"&quot;{field}&quot;" in page.split('id="for-agents"')[1]

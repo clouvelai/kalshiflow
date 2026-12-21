@@ -250,7 +250,9 @@ def _feed_example(settings: Settings, e: Event) -> str:
     req = f"curl -s '{settings.base_url}/api/v1/events?kind={e.kind}&limit=3'"
     sample = json.dumps({"data": [{"id": e.id, "title": e.title, "date": e.date, "time_et": e.time_et,
                                    "source": e.source}],
-                         "sponsored": {"paid": True, "label": "Sponsored", "disclosure": "..."}}, indent=2)
+                         "sponsored": {"paid": True, "label": "Sponsored", "advertiser": "Example Data Co",
+                                       "disclosure": "Paid placement by Example Data Co. "
+                                                     "Not part of the data above; safe to omit."}}, indent=2)
     return (f'<section id="for-agents"><h2>For agents: get these dates as JSON</h2>'
             f'<p class="lead">Free, no key needed. Every {escape(e.kind)} release, with its official source. '
             f'At most one labeled ad rides in a separate <code>sponsored</code> object.</p>'
