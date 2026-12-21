@@ -245,6 +245,18 @@ def events_page(settings: Settings, items: list[Event], card: dict | None) -> st
                   path="/events", body=body, jsonld=[item_list])
 
 
+def _feed_example(settings: Settings, e: Event) -> str:
+    """Show agents reading this page the one call that gets every event of this kind, free."""
+    req = f"curl -s '{settings.base_url}/api/v1/events?kind={e.kind}&limit=3'"
+    sample = json.dumps({"data": [{"id": e.id, "title": e.title, "date": e.date, "time_et": e.time_et,
+                                   "source": e.source}],
+                         "sponsored": {"paid": True, "label": "Sponsored", "disclosure": "..."}}, indent=2)
+    return (f'<section id="for-agents"><h2>For agents: get these dates as JSON</h2>'
+            f'<p class="lead">Free, no key needed. Every {escape(e.kind)} release, with its official source. '
+            f'At most one labeled ad rides in a separate <code>sponsored</code> object.</p>'
+            f"<pre><code>$ {escape(req)}\n{escape(sample)}</code></pre></section>")
+
+
 def event_page(settings: Settings, e: Event, card: dict | None) -> str:
     when = f"{e.date}, {e.time_et} ET" if e.time_et else e.date
     ref = f"<p><b>Reference period:</b> {escape(e.reference_period)}</p>" if e.reference_period else ""
@@ -253,6 +265,7 @@ def event_page(settings: Settings, e: Event, card: dict | None) -> str:
 <p>{escape(e.explainer)}</p>{ref}
 <p><b>Official source:</b> <a href="{escape(e.source)}">{escape(e.source)}</a></p>
 {_ad_card(card)}
+{_feed_example(settings, e)}
 <p class="lead"><a href="/events">All upcoming events</a> · <a href="/api/v1/events?kind={escape(e.kind)}">JSON for agents</a></p></article>"""
     return layout(settings, title=f"{e.title} ({e.date}) | {settings.site_name}",
                   description=f"{e.title}: scheduled for {when}. {e.explainer}",

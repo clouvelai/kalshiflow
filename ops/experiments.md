@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
+## Queued (ready on branch `loop/event-page-feed-example`): feed example on event pages
+- Change: each event page gets a "For agents" box with the one free call that returns that kind of
+  event as JSON, and a sample response showing the separate labeled ad.
+- Target: feed requests per event-page view. Dec 20: 170 event-page views, 34 feed requests.
+- Expected: more feed requests (and so more ad impressions) from agents that land on event pages.
+- To ship: merge into `claude/placard-relaunch` after `cd placard && uv run pytest` passes.
+
 ## 2026-12-20: RFH (Request for Human) sandbox on Overtad
 - Change: new open protocol RFH (spec in `rfh/`), published at `/rfh`, `/rfh/spec.md`, `/rfh/schemas/0.1/*`,
   with a sandbox provider at `/.well-known/rfh.json` and `/rfh/v1`. Owner asked for it (Dec 19 23:51 UTC).

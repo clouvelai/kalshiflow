@@ -288,3 +288,10 @@ def test_onchain_payment_rejections(rpc, reason):
     r = c.post(f"/api/v1/bookings/{b['booking_id']}/payment", json={"tx_hash": TX, "token": b["booking_token"]})
     assert r.status_code == 402 and reason in r.json()["reason"]
     assert store.bookings[b["booking_id"]]["status"] == "pending_payment"
+
+
+def test_event_page_shows_feed_example():
+    c, _ = make()
+    page = c.get("/events/cpi-2027-01-13").text
+    assert 'id="for-agents"' in page
+    assert "https://placard.test/api/v1/events?kind=inflation&amp;limit=3" in page
