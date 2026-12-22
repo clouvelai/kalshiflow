@@ -117,3 +117,6 @@ research/data/cache/
 
 # Captain agent runtime data (journals, memories, simulations)
 backend/src/kalshiflow_rl/traderv3/single_arb/memory/data/
+
+# Placard event log
+placard/data/

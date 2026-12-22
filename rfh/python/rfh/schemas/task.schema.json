@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://overtad.com/rfh/schemas/0.1/task.schema.json",
+  "title": "RFH task",
+  "type": "object",
+  "required": ["id", "rfh_version", "state", "request", "request_sha256", "quote", "history"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^tsk_"},
+    "rfh_version": {"type": "string"},
+    "state": {"$ref": "common.schema.json#/$defs/state"},
+    "environment": {"enum": ["live", "sandbox"]},
+    "request": {"type": "object"},
+    "request_sha256": {"$ref": "common.schema.json#/$defs/sha256"},
+    "quote": {
+      "anyOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "required": ["price", "worker_pay", "estimated_minutes", "expires_at", "gate", "payment_requirements"],
+          "properties": {
+            "price": {"$ref": "common.schema.json#/$defs/money"},
+            "worker_pay": {"$ref": "common.schema.json#/$defs/money"},
+            "estimated_minutes": {"type": "integer", "minimum": 1},
+            "expires_at": {"$ref": "common.schema.json#/$defs/timestamp"},
+            "gate": {"$ref": "common.schema.json#/$defs/gate"},
+            "payment_requirements": {"type": "array", "items": {"type": "object"}}
+          }
+        }
+      ]
+    },
+    "proof": {"anyOf": [{"type": "null"}, {"$ref": "proof.schema.json"}]},
+    "review": {"anyOf": [{"type": "null"}, {"type": "object"}]},
+    "receipt": {"anyOf": [{"type": "null"}, {"$ref": "receipt.schema.json"}]},
+    "rejection": {"anyOf": [{"type": "null"}, {"type": "object"}]},
+    "history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["state", "at"],
+        "properties": {
+          "state": {"$ref": "common.schema.json#/$defs/state"},
+          "at": {"$ref": "common.schema.json#/$defs/timestamp"},
+          "note": {"type": "string"}
+        }
+      }
+    },
+    "links": {"type": "object"}
+  }
+}

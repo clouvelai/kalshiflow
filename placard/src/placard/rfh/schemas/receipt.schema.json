@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://overtad.com/rfh/schemas/0.1/receipt.schema.json",
+  "title": "RFH receipt",
+  "type": "object",
+  "required": ["rfh_version", "receipt_id", "provider", "task", "outcome", "request_sha256",
+               "proof_sha256", "price", "worker_ref", "payment", "refund", "environment",
+               "issued_at", "kid", "sig"],
+  "properties": {
+    "rfh_version": {"type": "string"},
+    "receipt_id": {"type": "string", "pattern": "^rct_"},
+    "provider": {"type": "string", "format": "uri"},
+    "task": {"type": "string"},
+    "outcome": {"enum": ["completed", "refunded"]},
+    "request_sha256": {"$ref": "common.schema.json#/$defs/sha256"},
+    "proof_sha256": {"anyOf": [{"$ref": "common.schema.json#/$defs/sha256"}, {"type": "null"}]},
+    "price": {"$ref": "common.schema.json#/$defs/money"},
+    "worker_ref": {"type": ["string", "null"]},
+    "payment": {"$ref": "#/$defs/transfer"},
+    "refund": {"anyOf": [{"$ref": "#/$defs/transfer"}, {"type": "null"}]},
+    "environment": {"enum": ["live", "sandbox"]},
+    "issued_at": {"$ref": "common.schema.json#/$defs/timestamp"},
+    "kid": {"type": "string"},
+    "sig": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$"}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "transfer": {
+      "anyOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "required": ["scheme", "network", "transaction"],
+          "properties": {
+            "scheme": {"type": "string"},
+            "network": {"type": "string"},
+            "transaction": {"type": "string"},
+            "payer": {"type": "string"}
+          },
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
