@@ -96,6 +96,12 @@ In Railway, project `placard`, service `placard`, Settings:
 Railway then redeploys on every push to that branch that changes files under `placard/`
 (`watchPatterns` in `railway.toml`). Keep the existing variables, including `PLACARD_BASE_URL`.
 
+Known gap (Dec 22, 2026): pushes do not start a deploy by themselves. Railway has never reported
+a build back to GitHub for this repo, which points to its GitHub app lacking access to
+`clouvelai/kalshiflow` on the account that owns the `placard` project. Until the owner grants that
+access, a session with the Railway connector ships each push by calling `redeploy` with the full
+commit SHA, then checks that `/health` on overtad.com reports that commit.
+
 ## Owner setup the loop depends on
 
 - A volume mounted at `/data` and `PLACARD_DATA_DIR=/data`, so counts survive deploys.
