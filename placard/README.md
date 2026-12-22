@@ -79,7 +79,8 @@ kalshiflow.io is not attached to this service.
 
 ## Deploying
 
-The Railway project `placard` (service `placard`) builds from this directory with `railway.toml`.
+The Railway project `placard` (service `placard`) builds from this directory with `railway.toml`,
+from the `main` branch: every push to `main` that touches `placard/` deploys.
 Set `PLACARD_BASE_URL=https://overtad.com`, `PLACARD_ADMIN_TOKEN` (a long random value),
 `PLACARD_DATA_DIR=/data` with a volume mounted at `/data`, then check `/health`, `/`, `/llms.txt`
 and `/api/v1/events` on the domain. The old `kalshi-flowboard` services should stay off, and the
