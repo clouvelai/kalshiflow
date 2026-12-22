@@ -1,0 +1,91 @@
+{
+  "base": "https://overtad.com",
+  "checks": {
+    "events_api": {
+      "ad_fields_present": true,
+      "upcoming": 26
+    },
+    "health": {
+      "commit": "c322849",
+      "status": "healthy"
+    },
+    "rate_card": {
+      "payments_open": true,
+      "valid": true
+    },
+    "robots": {
+      "ok": true
+    },
+    "sitemap": {
+      "urls": 33
+    }
+  },
+  "daily": [
+    {
+      "activations": 0,
+      "ai_page_views": 7,
+      "bookings": 0,
+      "clicks": 6,
+      "day": "2026-12-19",
+      "fill_rate": 0.0,
+      "impressions": 226,
+      "page_views": 87,
+      "paid_impressions": 0,
+      "quotes": 0,
+      "requests": 70,
+      "revenue_usd": 0.0
+    },
+    {
+      "activations": 0,
+      "ai_page_views": 61,
+      "bookings": 0,
+      "clicks": 15,
+      "day": "2026-12-20",
+      "event_page_views": 170,
+      "fill_rate": 0.0,
+      "impressions": 276,
+      "openapi_views": 15,
+      "page_views": 559,
+      "paid_impressions": 0,
+      "quotes": 0,
+      "requests": 34,
+      "revenue_usd": 0.0
+    },
+    {
+      "activations": 0,
+      "ai_page_views": 66,
+      "bookings": 0,
+      "clicks": 10,
+      "day": "2026-12-21",
+      "event_page_views": 176,
+      "fill_rate": 0.0,
+      "impressions": 293,
+      "openapi_views": 9,
+      "page_views": 528,
+      "paid_impressions": 0,
+      "quotes": 0,
+      "requests": 16,
+      "revenue_usd": 0.0
+    },
+    {
+      "activations": 0,
+      "ai_page_views": 13,
+      "bookings": 0,
+      "clicks": 15,
+      "day": "2026-12-22",
+      "event_page_views": 217,
+      "fill_rate": 0.0,
+      "impressions": 218,
+      "openapi_views": 27,
+      "page_views": 524,
+      "paid_impressions": 0,
+      "partial": true,
+      "quotes": 0,
+      "requests": 28,
+      "revenue_usd": 0.0
+    }
+  ],
+  "failures": [],
+  "note": "Health and daily rows read from overtad.com/health and /api/v1/stats/daily at about 19:25 UTC on Dec 22 by the thread that shipped this run's change; Dec 22 is partial and slightly ahead of the loop's report (520 views, 9 AI, 27 requests, 216 impressions). Sitemap, robots, rate card and events checks are as the Dec 22 daily loop reported them, not a raw check_site.py snapshot.",
+  "taken_at": "2026-12-22"
+}

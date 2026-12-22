@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
+## 2026-12-22: Copy-and-run quick start in llms.txt
+- Change: `/llms.txt` gets a "Quick start (copy and run)" section with a free feed call (no key) and a
+  free quote request agents can run as is, plus a note that quotes commit to nothing.
+- Target: quotes and feed requests. Dec 20 to 22: 40 house-ad clicks, 0 quotes.
+- Expected: first quotes from agents that read llms.txt and can now price an ad in one step.
+- Result: judge on the next daily run.
+
 ## 2026-12-21: House ad states live prices and how to book
 - Change: the publisher's own "advertise here" ad now says what the space costs, read live from the
   rate card: sponsored result from 6 USD per 1,000 impressions, the whole feed for 15 USD a day,
@@ -10,12 +17,16 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
 - Target: quotes per house-ad click. Dec 19 to 21: 31 clicks, 0 quotes.
 - Expected: at least one quote within a few days from buyers who now see a price before clicking.
 - Result: judge on the next daily run.
+- Dec 22: still 0 quotes (40 house-ad clicks Dec 20 to 22). Extend and judge again Dec 24.
 
 ## 2026-12-21: Feed example on event pages (shipped as build 3f64d03)
 - Change: each event page gets a "For agents" box with the one free call that returns that kind of
   event as JSON, and a sample response showing the separate labeled ad.
 - Target: feed requests per event-page view. Dec 20 baseline: 170 event-page views, 34 feed requests.
 - Partial Dec 21 result: 400 views, 12 feed requests. Too early to call; judge on Dec 22.
+- Dec 22: feed requests per event-page view fell from 0.20 (Dec 20) to 0.09 (Dec 21, 16/176) and
+  0.13 (Dec 22 partial, 28/217), below target. Keep the box; it costs nothing. AI page views were 13
+  on Dec 22 (partial), down from 66 on Dec 21.
 
 ## 2026-12-20: RFH (Request for Human) sandbox on Overtad
 - Change: new open protocol RFH (spec in `rfh/`), published at `/rfh`, `/rfh/spec.md`, `/rfh/schemas/0.1/*`,

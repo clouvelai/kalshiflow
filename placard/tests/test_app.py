@@ -314,3 +314,19 @@ def test_house_ad_sells_space_with_live_prices():
     assert ad["ad_id"] == "house-advertise"
     assert "6 USD per 1,000 impressions" in ad["body"] and "15 USD a day" in ad["body"]
     assert ad["paid"] is False and ad["label"] == "From the publisher"
+
+
+def test_llms_txt_quick_start_examples_work():
+    import json as _json
+    import re
+    c, _ = make()
+    llms = c.get("/llms.txt").text
+    assert "## Quick start (copy and run)" in llms
+    feed_url = re.search(r"curl -s '(https://placard\.test/api/v1/events\?[^']+)'", llms).group(1)
+    feed = c.get(feed_url.replace("https://placard.test", ""))
+    assert feed.status_code == 200
+    assert feed.json()["data"]
+    body = _json.loads(re.search(r"-d '(\{.*?\})'", llms).group(1))
+    q = c.post("/api/v1/quote", json=body)
+    assert q.status_code == 200
+    assert q.json()["total_usd"] > 0
