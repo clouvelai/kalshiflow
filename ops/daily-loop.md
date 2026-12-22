@@ -8,8 +8,8 @@ stay readable.
 ## Where things are
 
 - Site code: `placard/` (Python package `placard`, brand Overtad). Tests: `cd placard && uv run pytest`.
-- Deploy branch: `claude/placard-relaunch`. Railway builds and deploys every push to it that touches
-  `placard/` (see "Deploy setting" below). PR #1 stays a draft.
+- Deploy branch: `main` (PR #1 merged on Dec 22, 2026). Railway builds and deploys every push to it
+  that touches `placard/` (see "Deploy setting" below). `claude/placard-relaunch` is retired.
 - Measurement script: `ops/check_site.py`. Snapshots: `ops/metrics/YYYY-MM-DD.json`.
 - Change log: `ops/experiments.md` (newest first). Read it first: it is the memory between runs.
 
@@ -66,7 +66,7 @@ Event dates are copied only from the official pages, never written from memory.
 ## 4. Ship
 
 1. Make the change with a test that covers it. Run `cd placard && uv run pytest`; all tests must pass.
-2. Commit on `claude/placard-relaunch` with a message that names the target metric. Push.
+2. Commit on `main` with a message that names the target metric. Push.
 3. Wait about 3 minutes, then run `ops/check_site.py` again. If the site is down or a check that
    passed this morning now fails, revert the commit, push, and record it.
 4. Add the entry to `ops/experiments.md`: date, change, target metric, expected effect. Commit the
@@ -80,7 +80,7 @@ yesterday's change, today's change, any failure found, and anything that needs t
 ## Guardrails
 
 - One change per day. No growth change on a day the site failed a check that could not be fixed.
-- Never force-push, rewrite history, merge PR #1, or touch `main`.
+- Never force-push or rewrite history. Push only fast-forward commits to `main`.
 - Never weaken the ad labels: every ad keeps `paid`, `label`, `advertiser`, `disclosure`, and stays out of `data`.
 - Never contact advertisers or anyone else; draft outreach in the log for the owner instead.
 - Never add tracking of individuals. Counts stay aggregate; agent classes come from User-Agent strings.
@@ -89,7 +89,7 @@ yesterday's change, today's change, any failure found, and anything that needs t
 
 In Railway, project `placard`, service `placard`, Settings:
 
-1. Source: connect GitHub repo `clouvelai/kalshiflow`, branch `claude/placard-relaunch`.
+1. Source: connect GitHub repo `clouvelai/kalshiflow`, branch `main`.
 2. Root Directory: `/placard`.
 3. Config-as-code file path: `/placard/railway.toml`.
 

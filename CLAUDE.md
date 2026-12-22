@@ -2,7 +2,7 @@
 
 Project guidance for Claude Code. Focus: Captain agent development on Kalshi prediction markets.
 
-## Relaunch: Overtad at overtad.com (package `placard/`, branch `claude/placard-relaunch`)
+## Relaunch: Overtad at overtad.com (package `placard/`, deploys from `main`)
 
 The public Flowboard is retired: it rebroadcast Kalshi API data under the Kalshi name, which the
 Kalshi Developer Agreement (sections 3, 3.1, 6.1) and brand guidelines do not allow. Its replacement
