@@ -6,6 +6,7 @@ import hmac
 import os
 import random
 from datetime import datetime, timezone
+from urllib.parse import parse_qs
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -19,7 +20,7 @@ from .config import Settings, load_settings
 from .store import Store
 
 API = "/api/v1"
-VERSION = "0.4.0"  # bump on each release; /health reports it with the deployed commit
+VERSION = "0.5.0"  # bump on each release; /health reports it with the deployed commit
 
 
 def _key(request: Request) -> str:
@@ -35,7 +36,7 @@ def _today() -> datetime:
 
 
 _TRACKED_PREFIXES = ("/events", "/llms", "/.well-known/", "/rfh", "/feed.json", "/sitemap.xml", "/robots.txt",
-                     "/openapi.json", "/advertise", "/mcp")
+                     "/openapi.json", "/advertise", "/mcp", "/calendar.ics")
 
 
 class PageViewMiddleware:
@@ -345,6 +346,43 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     async def advertise_page(request: Request) -> Response:
         return HTMLResponse(pages.advertise_page(settings, ads.PLACEMENTS.values()))
 
+    async def _form(request: Request) -> dict:
+        raw = (await request.body())[:20_000].decode("utf-8", "replace")
+        return {k: v[0].strip() for k, v in parse_qs(raw, keep_blank_values=True).items()}
+
+    async def advertise_submit(request: Request) -> Response:
+        f = await _form(request)
+        action = f.get("action", "quote")
+        if action not in ("quote", "preview", "book"):
+            action = "quote"
+        body = {"placement_id": f.get("placement_id", ""), "quantity": f.get("quantity", "0")}
+        ua = _ua(request)
+        if action == "quote":
+            status, out = do_quote(body, ua, "web")
+        else:
+            body.update({"creative": {k: f.get(k, "") for k in ("advertiser", "headline", "body", "url")},
+                         "contact": f.get("contact", ""), "dry_run": action == "preview"})
+            status, out = do_book(body, ua, "web")
+        result = pages.advertise_result(settings, action, status, out, f)
+        keep = {k: f.get(k, "") for k in ("placement_id", "quantity", "advertiser", "headline", "body", "url",
+                                          "contact")}
+        return HTMLResponse(pages.advertise_page(settings, ads.PLACEMENTS.values(), result, keep),
+                            status_code=200 if status in (200, 402) else 400)
+
+    async def advertise_pay(request: Request) -> Response:
+        f = await _form(request)
+        status, out = await do_pay(f.get("booking_id", ""), f.get("token", ""), f.get("tx_hash", ""))
+        return HTMLResponse(pages.advertise_paid(settings, status, out), status_code=200 if status == 200 else 400)
+
+    async def calendar(request: Request) -> Response:
+        kind = request.query_params.get("kind") or None
+        if kind and kind not in events.KINDS:
+            return PlainTextResponse(f"kind must be one of {events.KINDS}", status_code=400)
+        store.record_request("calendar.ics", _key(request), _ua(request))
+        items = [e for e in events.CALENDAR if e.date >= _today().date().isoformat()
+                 and (kind is None or e.kind == kind)]
+        return _cached(Response(pages.calendar_ics(settings, items, _today()), media_type="text/calendar"), 3600)
+
     mcp_tools = mcp.Tools(settings=settings, version=VERSION, events_body=events_body,
                           rate_card=lambda: pages.rate_card(settings), do_quote=do_quote, do_book=do_book,
                           do_booking=do_booking, do_pay=do_pay, record_request=store.record_request)
@@ -415,6 +453,9 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         Route("/.well-known/mcp.json", mcp_manifest),
         Route("/.well-known/mcp/server.json", mcp_manifest),
         Route("/advertise", advertise_page),
+        Route("/advertise", advertise_submit, methods=["POST"]),
+        Route("/advertise/pay", advertise_pay, methods=["POST"]),
+        Route("/calendar.ics", calendar),
         *rfh_site.routes(settings, rfh_provider),
     ]
     middleware = [Middleware(PageViewMiddleware, store=store),

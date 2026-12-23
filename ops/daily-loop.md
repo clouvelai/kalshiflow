@@ -27,7 +27,7 @@ and identifies itself as `overtad-daily-loop`, which the site does not count.
 | Clicks, renders | `clicks`, `browser_clicks`, `clicks_by_agent`, `rendered`, `ctr` | Ad quality. Only `browser_clicks` can be people; crawlers follow links too |
 | Impressions by agent class | `impressions_by_agent` | Who actually receives ads (crawlers loading pages count here) |
 | MCP use | `mcp_requests`, `requests_by_agent` (endpoints starting `mcp:`) | Agents calling the MCP server at `/mcp` |
-| Quotes, bookings, activations | `quotes`, `quotes_by_channel`, `bookings`, `activations`, `quote_to_booking` | Buyer funnel (`api` or `mcp`) |
+| Quotes, bookings, activations | `quotes`, `quotes_by_channel` (`api`, `mcp` or `web` form), `bookings`, `activations`, `quote_to_booking` | Buyer funnel (`api` or `mcp`) |
 | Stuck buyers | `incomplete_attempts` | Quote or booking attempts that failed (bad input, rejected creative) or were dry runs |
 | What agents look for | `not_found` | 404 paths, the cheapest source of ideas for what to add |
 | Revenue | `revenue_usd`, `revenue_per_1k_requests` | The number the loop maximizes |
@@ -82,6 +82,8 @@ Five lines for the owner: yesterday's key numbers against the 7-day average, the
 yesterday's change, today's change, any failure found, and anything that needs the owner.
 
 ## Guardrails
+
+- Event dates in `placard/src/placard/events.py` come only from the official pages named there (BLS, BEA, Federal Reserve), never from memory. GDP and PCE are listed through June 2027; add the rest when BEA's page shows them, and add 2028 dates as agencies publish them.
 
 - One change per day. No growth change on a day the site failed a check that could not be fixed.
 - Never force-push or rewrite history. Push only fast-forward commits to `main`.

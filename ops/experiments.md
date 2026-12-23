@@ -2,6 +2,20 @@
 
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
+## 2026-12-23 (evening): Buy from a web form, calendar subscription, more releases (v0.5.0)
+- Changes: (1) `/advertise` gets a plain HTML form (no JavaScript, no account): get a quote, preview
+  the ad exactly as agents receive it, or book it and see how to pay, then submit a USDC transaction
+  hash to activate. Bookings from it carry channel `web`. (2) `/calendar.ics`, an iCalendar feed of
+  every upcoming event (filter with `?kind=`), counted as feed requests `calendar.ics`. (3) The feed
+  grows from 26 to 68 events: PPI and JOLTS (BLS), GDP and Personal Income and Outlays with PCE prices
+  (BEA), and CPI through November 2027, each with its official source and agency. New kind `growth`.
+- Why: outreach starts Dec 24, and most first advertisers will be people, not scripts; the only way
+  to buy was a curl command. A richer free feed and a calendar subscription give agents and people a
+  reason to come back, which is the inventory advertisers pay for.
+- Target: `quotes_by_channel.web` and `bookings` once outreach starts; feed requests including
+  `calendar.ics`; event-page views on the new kinds.
+- Result: judge on the next daily run.
+
 ## 2026-12-23: Diagnosis, MCP server, buying guide with dry run, funnel tracking (v0.4.0)
 - Diagnosis of 41 house-ad clicks and 0 quotes (Dec 20 to 23). The funnel was not broken; it was
   empty and mismeasured. Clicks were counted from every visitor, and crawlers follow `/r/` links, so

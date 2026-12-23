@@ -11,7 +11,7 @@ from typing import Iterable
 from .ads import MAX_BODY, MAX_HEADLINE, MIN_BOOKING_USD, PLACEMENTS, UNIT_LABEL, Placement
 from .config import Settings
 from .payments import BASE_CHAIN_ID, USDC_BASE
-from .events import BLS_SCHEDULE_SOURCE, FED_SOURCE, KINDS, Event
+from .events import BEA_SCHEDULE_SOURCE, BLS_SCHEDULE_SOURCE, FED_SOURCE, KINDS, Event
 
 NON_AFFILIATION = (
     "{name} is an independent publisher. It is not affiliated with, endorsed by or sponsored by "
@@ -44,6 +44,11 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padd
 .ad{border:1px dashed var(--accent);border-radius:10px;padding:14px 16px;margin:24px 0;background:rgba(245,184,61,.06)}
 .ad .tag{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--accent)}
 .ad a{color:var(--ink);font-weight:600;text-decoration:none}.ad p{margin:4px 0 0;color:var(--muted);font-size:14px}
+.form{display:grid;gap:12px;max-width:640px;margin-top:16px}
+.f{display:grid;gap:4px;color:var(--muted);font-size:14px}
+.f input,.f select{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+.actions button{background:var(--accent);color:#111;border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer}
 footer{color:var(--muted);font-size:13px;padding:32px 0 48px;border-top:1px solid var(--line)}
 @media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.hero h1{font-size:32px}}
 """
@@ -105,6 +110,7 @@ def layout(settings: Settings, *, title: str, description: str, path: str, body:
 <link rel="alternate" type="text/plain" href="/llms.txt" title="Guide for AI agents">
 <link rel="alternate" type="application/feed+json" href="/feed.json" title="{name} events feed">
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
+<link rel="alternate" type="text/calendar" href="/calendar.ics" title="{name} release calendar">
 {_jsonld(graph)}
 <style>{CSS}</style></head><body>
 <header><div class="wrap"><a class="brand" href="/"><span></span>{name}</a>
@@ -124,8 +130,7 @@ def _event_rows(items: list[Event]) -> str:
 
 
 def event_jsonld(settings: Settings, e: Event) -> dict:
-    org = ("Board of Governors of the Federal Reserve System" if e.kind == "fomc"
-           else "U.S. Bureau of Labor Statistics")
+    org = e.agency
     start = e.date
     if e.time_et:
         local = datetime.fromisoformat(f"{e.date}T{e.time_et}").replace(tzinfo=ZoneInfo("America/New_York"))
@@ -208,7 +213,7 @@ def home(settings: Settings, stats: dict, upcoming: list[Event], placements: Ite
 <table><thead><tr><th>Placement</th><th>Audience</th><th>Price</th><th>What it is</th></tr></thead><tbody>{rows}</tbody></table></section>
 <section id="events"><h2>Upcoming in the events feed</h2>
 <table><thead><tr><th>Date</th><th>Event</th><th>Time</th></tr></thead><tbody>{_event_rows(upcoming)}</tbody></table>
-<p class="lead"><a href="/events">All upcoming events</a>. Sources: <a href="{FED_SOURCE}">Federal Reserve FOMC calendar</a>, <a href="{BLS_SCHEDULE_SOURCE}">BLS release schedule</a>.</p></section>
+<p class="lead"><a href="/events">All upcoming events</a> · <a href="/calendar.ics">Subscribe in your calendar app</a>. Sources: <a href="{FED_SOURCE}">Federal Reserve FOMC calendar</a>, <a href="{BLS_SCHEDULE_SOURCE}">BLS release schedule</a>, <a href="{BEA_SCHEDULE_SOURCE}">BEA release schedule</a>.</p></section>
 <section id="mcp"><h2>Use it from any MCP client</h2>
 <p class="lead">Add one URL to Claude, Cursor or any client that speaks MCP over HTTP. Tools: upcoming economic releases, the ad rate card, and pricing and booking an ad. Ads come back as a separate block meant for the user, never mixed into the data.</p>
 <pre><code>{escape(settings.base_url)}/mcp</code></pre>
@@ -238,7 +243,8 @@ def home(settings: Settings, stats: dict, upcoming: list[Event], placements: Ite
     )
 
 
-def advertise_page(settings: Settings, placements: Iterable[Placement]) -> str:
+def advertise_page(settings: Settings, placements: Iterable[Placement], result_html: str = "",
+                   values: dict | None = None) -> str:
     b = settings.base_url
     rows = "".join(
         f"<tr><td><code>{escape(p.id)}</code></td><td>{_money(p.price(settings.price_multiplier))} "
@@ -258,8 +264,10 @@ def advertise_page(settings: Settings, placements: Iterable[Placement]) -> str:
     body = f"""
 <div class="hero"><h1>Put your product in front of AI agents.</h1>
 <p>Buy a labeled spot in feeds agents call, by API or MCP tool. Minimum {_money(MIN_BOOKING_USD)}. You can price it, check your ad and see exactly what agents receive before you pay anything.</p></div>
+{result_html}
+{advertise_form(settings, values)}
 <section><h2>Placements</h2><table><thead><tr><th>placement_id</th><th>Price</th><th>What it is</th></tr></thead><tbody>{rows}</tbody></table></section>
-<section><h2>1. Get a free quote</h2><pre><code>$ {escape(quote_req)}</code></pre></section>
+<section><h2>By API: 1. Get a free quote</h2><pre><code>$ {escape(quote_req)}</code></pre></section>
 <section><h2>2. Dry run your ad</h2><p class="lead">Checks the creative against the policy and returns the exact object agents will receive, plus the payment options. Nothing is booked or charged.</p>
 <pre><code>$ {escape(dry_req)}</code></pre></section>
 <section><h2>3. Book</h2><p class="lead">The same request without <code>dry_run</code>. It answers HTTP 402 with a booking id, a private token and the payment options.</p>
@@ -287,7 +295,7 @@ def events_page(settings: Settings, items: list[Event], card: dict | None) -> st
 <p>Dates and times from the Federal Reserve and the Bureau of Labor Statistics. Times are Eastern. Also available as <a href="/api/v1/events">JSON for agents</a> and a <a href="/feed.json">JSON Feed</a>.</p></div>
 {_ad_card(card)}
 <table><thead><tr><th>Date</th><th>Event</th><th>Time</th></tr></thead><tbody>{_event_rows(items)}</tbody></table>
-<p class="lead">Sources: <a href="{FED_SOURCE}">Federal Reserve FOMC calendar</a>, <a href="{BLS_SCHEDULE_SOURCE}">BLS release schedule</a>.</p>"""
+<p class="lead">Sources: <a href="{FED_SOURCE}">Federal Reserve FOMC calendar</a>, <a href="{BLS_SCHEDULE_SOURCE}">BLS release schedule</a>, <a href="{BEA_SCHEDULE_SOURCE}">BEA release schedule</a>.</p>"""
     item_list = {"@type": "ItemList", "name": "Upcoming US economic releases and FOMC meetings",
                  "itemListElement": [{"@type": "ListItem", "position": i + 1, "item": event_jsonld(settings, e)}
                                      for i, e in enumerate(items)]}
@@ -353,7 +361,7 @@ def json_feed(settings: Settings, items: list[Event]) -> dict:
         "title": f"{settings.site_name}: upcoming US economic releases",
         "home_page_url": f"{settings.base_url}/events",
         "feed_url": f"{settings.base_url}/feed.json",
-        "description": "Jobs reports, CPI releases and FOMC meetings from official schedules.",
+        "description": "Jobs reports, JOLTS, CPI, PPI, PCE, GDP and FOMC meetings from official schedules.",
         "items": [{"id": e.id, "url": f"{settings.base_url}/events/{e.id}", "title": e.title,
                    "content_text": f"{e.date}{' ' + e.time_et + ' ET' if e.time_et else ''}. {e.explainer} "
                                    f"Source: {e.source}",
@@ -384,7 +392,8 @@ def llms_txt(settings: Settings) -> str:
 > {settings.tagline}. Free feeds for AI agents, with at most one clearly labeled ad per response.
 
 ## Feeds
-- [Events]({b}/api/v1/events): upcoming US economic releases (jobs report, CPI) and FOMC meetings, from US government schedules. Params: limit (1-50), kind (employment, inflation, fomc).
+- [Events]({b}/api/v1/events): upcoming US economic releases (jobs report, JOLTS, CPI, PPI, PCE, GDP) and FOMC meetings, from US government schedules. Params: limit (1-50), kind ({", ".join(KINDS)}).
+- [Calendar subscription]({b}/calendar.ics): the same events as an iCalendar feed (add to any calendar app). Filter with ?kind=.
 - [Tools directory]({b}/api/v1/tools): tools agents can call, with any paid listing marked.
 
 ## MCP
@@ -577,3 +586,130 @@ def openapi(settings: Settings) -> dict:
         },
         "components": {"schemas": schemas},
     }
+
+
+# --- Calendar subscription (iCalendar) ---------------------------------------------------------
+
+def _ics_text(v: str) -> str:
+    return v.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+
+
+def _ics_fold(line: str) -> str:
+    """Fold lines longer than 75 octets, as RFC 5545 requires."""
+    raw = line.encode("utf-8")
+    if len(raw) <= 75:
+        return line
+    parts, cur = [], b""
+    for ch in line:
+        b = ch.encode("utf-8")
+        if len(cur) + len(b) > (75 if not parts else 74):
+            parts.append(cur.decode("utf-8"))
+            cur = b""
+        cur += b
+    parts.append(cur.decode("utf-8"))
+    return "\r\n ".join(parts)
+
+
+def calendar_ics(settings: Settings, items: list[Event], stamp: datetime) -> str:
+    host = settings.base_url.split("://", 1)[-1].split("/")[0]
+    utc = ZoneInfo("UTC")
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", f"PRODID:-//{settings.site_name}//Economic releases//EN",
+             "CALSCALE:GREGORIAN", "METHOD:PUBLISH", f"X-WR-CALNAME:{_ics_text(settings.site_name)} US economic releases",
+             "X-WR-CALDESC:US economic releases and FOMC meetings from official government schedules.",
+             "REFRESH-INTERVAL;VALUE=DURATION:P1D", "X-PUBLISHED-TTL:P1D"]
+    dtstamp = stamp.astimezone(utc).strftime("%Y%m%dT%H%M%SZ")
+    for e in items:
+        lines += ["BEGIN:VEVENT", f"UID:{e.id}@{host}", f"DTSTAMP:{dtstamp}"]
+        if e.time_et:
+            start = datetime.fromisoformat(f"{e.date}T{e.time_et}").replace(tzinfo=ZoneInfo("America/New_York"))
+            lines += [f"DTSTART:{start.astimezone(utc).strftime('%Y%m%dT%H%M%SZ')}", "DURATION:PT30M"]
+        else:
+            lines += [f"DTSTART;VALUE=DATE:{e.date.replace('-', '')}"]
+        lines += [f"SUMMARY:{_ics_text(e.title)}",
+                  f"DESCRIPTION:{_ics_text(e.explainer + ' Source: ' + e.source)}",
+                  f"URL:{settings.base_url}/events/{e.id}", f"CATEGORIES:{_ics_text(e.kind)}",
+                  "TRANSP:TRANSPARENT", "END:VEVENT"]
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(_ics_fold(line) for line in lines) + "\r\n"
+
+
+# --- Advertise forms (no JavaScript; plain HTML forms posted to the server) --------------------
+
+def _field(name: str, label: str, value: str = "", kind: str = "text", extra: str = "") -> str:
+    return (f'<label class="f">{escape(label)}<input name="{name}" type="{kind}" value="{escape(value)}" {extra}>'
+            "</label>")
+
+
+def advertise_form(settings: Settings, values: dict | None = None) -> str:
+    v = values or {}
+    opts = "".join(
+        f'<option value="{p.id}"{" selected" if v.get("placement_id", "sponsored-result") == p.id else ""}>'
+        f"{escape(p.name)}: {_money(p.price(settings.price_multiplier))} {escape(UNIT_LABEL[p.unit])}</option>"
+        for p in PLACEMENTS.values())
+    return f"""<section id="try"><h2>Price and preview it here</h2>
+<p class="lead">No account and no code. Preview shows your ad exactly as agents receive it and books nothing. Book holds it and shows how to pay; nothing is charged until you pay.</p>
+<form method="post" action="/advertise" class="form">
+<label class="f">Placement<select name="placement_id">{opts}</select></label>
+{_field("quantity", "Quantity (thousands of impressions, days or weeks)", v.get("quantity", "5"), "number", 'min="0.1" step="any" required')}
+{_field("advertiser", "Advertiser", v.get("advertiser", ""), extra='maxlength="60"')}
+{_field("headline", "Headline", v.get("headline", ""), extra=f'maxlength="{MAX_HEADLINE}"')}
+{_field("body", "Body (optional)", v.get("body", ""), extra=f'maxlength="{MAX_BODY}"')}
+{_field("url", "Link (https)", v.get("url", ""), "url", 'placeholder="https://"')}
+{_field("contact", "Your email (optional, for delivery questions)", v.get("contact", ""), "email")}
+<div class="actions"><button name="action" value="quote">Get a quote</button>
+<button name="action" value="preview">Preview my ad</button>
+<button name="action" value="book">Book it</button></div></form></section>"""
+
+
+def advertise_result(settings: Settings, action: str, status: int, out: dict, values: dict) -> str:
+    if status >= 400 and status != 402:  # 402 means booked and awaiting payment
+        problems = out.get("problems") or [out.get("error", "Something was wrong with the request.")]
+        msg = "".join(f"<li>{escape(str(p))}</li>" for p in problems)
+        panel = f'<div class="card"><h3>Please fix this first</h3><ul>{msg}</ul></div>'
+    elif action == "quote":
+        panel = (f'<div class="card"><h3>Quote: {_money(out["total_usd"])}</h3><p>{escape(str(out["quantity"]))} '
+                 f'× {_money(out["unit_price_usd"])} {escape(out["unit_label"])} (minimum {_money(out["minimum_usd"])}). '
+                 "This commits you to nothing. Add your ad below to preview or book it.</p></div>")
+    elif action == "preview":
+        q = out["quote"]
+        panel = (f'<div class="card"><h3>Your ad passed the policy. Total {_money(q["total_usd"])}.</h3>'
+                 "<p>This is how a person sees it when an agent shows it. Agents also get the JSON below. "
+                 "Nothing was booked.</p></div>" + _ad_card({**out["preview"], "url": out["preview"]["destination"]})
+                 + f'<pre><code>{escape(json.dumps(out["preview"], indent=2))}</code></pre>')
+    else:
+        q = out["quote"]
+        usdc = next((o for o in out.get("accepts", []) if o.get("scheme") == "onchain-transfer"), None)
+        inv = next((o for o in out.get("accepts", []) if o.get("scheme") == "invoice"), None)
+        pay = []
+        if usdc:
+            pay.append(f"<li>Send <b>{escape(str(usdc['amount_usd']))} USDC</b> on Base to "
+                       f"<code>{escape(usdc['pay_to'])}</code> in one transaction, then submit the transaction "
+                       f"hash below. It goes live after {settings.min_confirmations} confirmations.</li>")
+        if inv:
+            pay.append(f'<li>Or email <a href="mailto:{escape(inv["contact"])}?subject=Invoice%20for%20'
+                       f'{escape(out["booking_id"])}">{escape(inv["contact"])}</a> with booking id '
+                       f'<code>{escape(out["booking_id"])}</code> for an invoice.</li>')
+        delivery = out["delivery_url"]
+        pay_form = ""
+        if usdc:
+            pay_form = f"""<form method="post" action="/advertise/pay" class="form">
+<input type="hidden" name="booking_id" value="{escape(out['booking_id'])}"><input type="hidden" name="token" value="{escape(out['booking_token'])}">
+{_field("tx_hash", "Transaction hash", "", extra='placeholder="0x..." pattern="0x[0-9a-fA-F]{64}" required')}
+<div class="actions"><button>Activate with this payment</button></div></form>"""
+        panel = (f'<div class="card"><h3>Booked and held: {_money(q["total_usd"])}</h3>'
+                 f'<p>Booking <code>{escape(out["booking_id"])}</code>. Keep this page or the private delivery link: '
+                 f'<a href="{escape(delivery)}">delivery report</a>. Nothing is charged until you pay.</p>'
+                 f'<ul>{"".join(pay)}</ul></div>{pay_form}')
+    return f'<section id="result"><h2>Result</h2>{panel}</section>'
+
+
+def advertise_paid(settings: Settings, status: int, out: dict) -> str:
+    if status == 200 and out.get("status") == "active":
+        body = (f'<div class="card"><h3>Paid and live</h3><p>Booking <code>{escape(out["booking_id"])}</code> '
+                f'is serving now. <a href="{escape(out.get("delivery_url", "/advertise"))}">Delivery report</a>.</p></div>')
+    else:
+        reason = out.get("reason") or out.get("error") or "The payment could not be checked."
+        body = (f'<div class="card"><h3>Not active yet</h3><p>{escape(str(reason))}</p>'
+                "<p>If the transaction is new, wait a minute and submit it again.</p></div>")
+    return layout(settings, title=f"Payment | {settings.site_name}", description="Booking payment status.",
+                  path="/advertise", body=f'<section>{body}</section>', jsonld=[])

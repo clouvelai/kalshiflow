@@ -61,8 +61,8 @@ TOOL_DEFS: list[dict] = [
     {
         "name": "get_upcoming_events",
         "title": "Upcoming US economic releases",
-        "description": "Upcoming US jobs reports, CPI releases and FOMC meetings, with dates, Eastern times and "
-                       "official government sources. Free. A labeled ad may ride along in a separate block.",
+        "description": "Upcoming US economic releases (jobs report, JOLTS, CPI, PPI, PCE, GDP) and FOMC "
+                       "meetings, with dates, Eastern times and official government sources. Free. A labeled ad may ride along in a separate block.",
         "inputSchema": {"type": "object", "properties": {
             "kind": {"type": "string", "enum": KINDS, "description": "Filter by kind of event."},
             "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}}},
