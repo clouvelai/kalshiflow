@@ -2,12 +2,21 @@
 
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
+## 2026-12-23: Free quote step before booking on the home page
+- Change: the home page's Advertise section (`/#advertise`, where the house ad's click lands) now shows
+  "1. Get a free quote. It commits you to nothing." with a copy-and-run quote request, before
+  "2. Book when the price works for you." and the booking request. Labels, policy and payments unchanged.
+- Target: quotes per house-ad click. Dec 20 to 22: 41 house-ad clicks, 0 quotes.
+- Expected: first quotes from buyers who land on the section and see a step that costs nothing.
+- Result: judge on the next daily run.
+
 ## 2026-12-22: Copy-and-run quick start in llms.txt
 - Change: `/llms.txt` gets a "Quick start (copy and run)" section with a free feed call (no key) and a
   free quote request agents can run as is, plus a note that quotes commit to nothing.
 - Target: quotes and feed requests. Dec 20 to 22: 40 house-ad clicks, 0 quotes.
 - Expected: first quotes from agents that read llms.txt and can now price an ad in one step.
 - Result: judge on the next daily run.
+- Dec 23 (partial): still 0 quotes. Keep, judge again Dec 25.
 
 ## 2026-12-21: House ad states live prices and how to book
 - Change: the publisher's own "advertise here" ad now says what the space costs, read live from the

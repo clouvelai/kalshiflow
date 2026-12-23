@@ -1,0 +1,49 @@
+{
+  "base": "https://overtad.com",
+  "checks": {
+    "health": {
+      "commit": "c917748",
+      "status": "healthy"
+    }
+  },
+  "daily": [
+    {
+      "activations": 0,
+      "ai_page_views": 14,
+      "bookings": 0,
+      "clicks": 16,
+      "day": "2026-12-22",
+      "event_page_views": 220,
+      "fill_rate": 0.0,
+      "impressions": 238,
+      "openapi_views": 27,
+      "page_views": 557,
+      "paid_impressions": 0,
+      "quotes": 0,
+      "requests": 28,
+      "revenue_usd": 0.0
+    },
+    {
+      "activations": 0,
+      "ai_page_views": 24,
+      "bookings": 0,
+      "clicks": 5,
+      "day": "2026-12-23",
+      "event_page_views": 149,
+      "fill_rate": 0.0,
+      "impressions": 189,
+      "openapi_views": 6,
+      "page_views": 351,
+      "paid_impressions": 0,
+      "partial": true,
+      "quotes": 0,
+      "requests": 18,
+      "revenue_usd": 0.0
+    }
+  ],
+  "failures": [
+    "The daily loop's full check_site.py run could not reach overtad.com, so sitemap, robots, rate card and events checks were not taken."
+  ],
+  "note": "Daily rows read from overtad.com/api/v1/stats/daily at about 19:30 UTC on Dec 23 by the thread that shipped this run's change. Dec 22 matches the loop's report. Dec 23 is partial and slightly ahead of the loop's report (loop saw 350 views, 23 AI page views). Health commit is as the loop saw it before this deploy.",
+  "taken_at": "2026-12-23"
+}

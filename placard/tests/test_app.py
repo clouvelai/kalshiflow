@@ -330,3 +330,20 @@ def test_llms_txt_quick_start_examples_work():
     q = c.post("/api/v1/quote", json=body)
     assert q.status_code == 200
     assert q.json()["total_usd"] > 0
+
+
+def test_home_advertise_shows_free_quote_before_booking():
+    import json as _json
+    import re
+    from html import unescape
+    c, _ = make()
+    html = c.get("/").text
+    section = html[html.index('<section id="advertise">'):]
+    section = section[:section.index("</section>")]
+    assert "commits you to nothing" in section
+    assert "/api/v1/quote" in section
+    assert section.index("/api/v1/quote") < section.index("/api/v1/bookings")
+    body = _json.loads(re.search(r"-d '(\{[^']*?\})'", unescape(section)).group(1))
+    q = c.post("/api/v1/quote", json=body)
+    assert q.status_code == 200
+    assert q.json()["total_usd"] > 0

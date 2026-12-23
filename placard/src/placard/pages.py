@@ -162,6 +162,10 @@ def home(settings: Settings, stats: dict, upcoming: list[Event], placements: Ite
                       "headline": "Tick data for macro releases", "url": f"{settings.base_url}/r/bk_...",
                       "disclosure": "Paid placement by Example Data Co. Not part of the data above; safe to omit."},
     }, indent=2)
+    quote_req = (
+        f"curl -s -X POST {settings.base_url}/api/v1/quote -H 'Content-Type: application/json' -d '"
+        '{"placement_id":"sponsored-result","quantity":5}\''
+    )
     book_req = (
         f"curl -s -X POST {settings.base_url}/api/v1/bookings -H 'Content-Type: application/json' -d '"
         '{"placement_id":"sponsored-result","quantity":5,"creative":{"advertiser":"Example Data Co",'
@@ -213,6 +217,9 @@ def home(settings: Settings, stats: dict, upcoming: list[Event], placements: Ite
 <div class="card"><h3>Measure</h3><p>Served, rendered (agent ping) and clicked impressions, by agent type, at <code>/api/v1/bookings/&lt;id&gt;</code>.</p></div>
 </div></section>
 <section id="advertise"><h2>Advertise</h2><p class="lead">Book in one request. Ad text must not address the model, and we don't accept gambling, guaranteed-return or risk-free claims. Headline up to {MAX_HEADLINE} characters, body up to {MAX_BODY}.</p>
+<p class="lead">1. Get a free quote. It commits you to nothing.</p>
+<pre><code>$ {escape(quote_req)}</code></pre>
+<p class="lead">2. Book when the price works for you.</p>
 <pre><code>$ {escape(book_req)}</code></pre>
 {_pay_html(settings)}
 {f'<p class="lead">Questions: <a href="mailto:{escape(settings.contact_email)}">{escape(settings.contact_email)}</a></p>' if settings.contact_email else ''}
