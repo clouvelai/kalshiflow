@@ -149,13 +149,29 @@ class Store:
             return
         self._record({"type": "page_view", "ts": _now(), "path": path_group(path), "agent": cls})
 
-    def record_quote(self, quote: dict, user_agent: str = "") -> None:
+    def record_quote(self, quote: dict, user_agent: str = "", channel: str = "api") -> None:
         if agent_class(user_agent) == "self":
             return
         self._record({"type": "quote", "ts": _now(), "placement_id": quote["placement_id"],
-                      "total_usd": quote["total_usd"]})
+                      "total_usd": quote["total_usd"], "agent": agent_class(user_agent), "channel": channel})
 
-    def create_booking(self, quote: dict, creative: dict, contact: str) -> dict:
+    def record_failed(self, step: str, reason: str, user_agent: str = "", channel: str = "api") -> None:
+        """A buying attempt that did not produce a quote or booking (bad input, rejected creative, dry run).
+
+        These show whether buyers try and get stuck, which plain quote counts can't."""
+        if agent_class(user_agent) == "self":
+            return
+        self._record({"type": "attempt_failed", "ts": _now(), "step": step, "reason": reason[:120],
+                      "agent": agent_class(user_agent), "channel": channel})
+
+    def record_not_found(self, path: str, user_agent: str = "") -> None:
+        """404s on public paths: what agents and crawlers looked for and didn't find."""
+        cls = agent_class(user_agent)
+        if cls == "self":
+            return
+        self._record({"type": "not_found", "ts": _now(), "path": path[:120], "agent": cls})
+
+    def create_booking(self, quote: dict, creative: dict, contact: str, channel: str = "api") -> dict:
         booking = {
             "id": "bk_" + secrets.token_hex(6),
             "token": secrets.token_urlsafe(16),
@@ -167,6 +183,7 @@ class Store:
             "status": "pending_payment",
             "created_at": _now(),
             "served": 0,
+            "channel": channel,
         }
         self._record({"type": "booking_created", "ts": booking["created_at"], "booking": booking})
         return booking
@@ -268,7 +285,8 @@ class Store:
             "requests": 0, "keys": set(), "agents": Counter(), "impressions": 0, "paid_impressions": 0,
             "duplicates": 0, "rendered": 0, "clicks": 0, "quotes": 0, "bookings": 0,
             "activations": 0, "revenue_usd": 0.0, "page_views": 0, "views_by_agent": Counter(),
-            "views_by_path": Counter(),
+            "views_by_path": Counter(), "clicks_by_agent": Counter(), "impressions_by_agent": Counter(),
+            "failed": Counter(), "not_found": Counter(), "mcp_requests": 0, "quotes_by_channel": Counter(),
         })
         for e in self.events:
             r = rows[_day(e["ts"])]
@@ -277,11 +295,14 @@ class Store:
                 r["requests"] += 1
                 r["keys"].add(e["key"])
                 r["agents"][e["agent"]] += 1
+                if str(e.get("endpoint", "")).startswith("mcp"):
+                    r["mcp_requests"] += 1
             elif t == "impression":
                 if e.get("duplicate"):
                     r["duplicates"] += 1
                 else:
                     r["impressions"] += 1
+                    r["impressions_by_agent"][e.get("agent", "other")] += 1
                     if e.get("booking_id"):
                         r["paid_impressions"] += 1
             elif t == "page_view":
@@ -292,8 +313,14 @@ class Store:
                 r["rendered"] += 1
             elif t == "click":
                 r["clicks"] += 1
+                r["clicks_by_agent"][e.get("agent", "other")] += 1
             elif t == "quote":
                 r["quotes"] += 1
+                r["quotes_by_channel"][e.get("channel", "api")] += 1
+            elif t == "attempt_failed":
+                r["failed"][f"{e.get('step')}: {e.get('reason')}"] += 1
+            elif t == "not_found":
+                r["not_found"][e["path"]] += 1
             elif t == "booking_created":
                 r["bookings"] += 1
             elif t == "booking_activated":
@@ -315,6 +342,14 @@ class Store:
                 "duplicate_impressions": r["duplicates"],
                 "rendered": r["rendered"],
                 "clicks": r["clicks"],
+                "clicks_by_agent": dict(r["clicks_by_agent"]),
+                # Clicks whose user agent looks like a person's browser; crawlers following links are not buyers.
+                "browser_clicks": r["clicks_by_agent"].get("browser", 0),
+                "impressions_by_agent": dict(r["impressions_by_agent"]),
+                "mcp_requests": r["mcp_requests"],
+                "quotes_by_channel": dict(r["quotes_by_channel"]),
+                "incomplete_attempts": dict(r["failed"].most_common(10)),
+                "not_found": dict(r["not_found"].most_common(15)),
                 "ctr": round(r["clicks"] / r["impressions"], 4) if r["impressions"] else 0.0,
                 "quotes": r["quotes"],
                 "bookings": r["bookings"],

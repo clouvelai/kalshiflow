@@ -209,7 +209,7 @@ def house_ads(site_name: str, base_url: str, multiplier: float = 1.0) -> list[di
                 f"or the whole feed for {feed_price} USD a day. {_usd(MIN_BOOKING_USD)} USD minimum. "
                 "Quote and book by API; pay in USDC on Base or by invoice."
             ),
-            "url": f"{base_url}/#advertise",
+            "url": f"{base_url}/advertise",
         },
         {
             "id": "house-spec",

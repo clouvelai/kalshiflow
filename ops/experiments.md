@@ -2,6 +2,28 @@
 
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
+## 2026-12-23: Diagnosis, MCP server, buying guide with dry run, funnel tracking (v0.4.0)
+- Diagnosis of 41 house-ad clicks and 0 quotes (Dec 20 to 23). The funnel was not broken; it was
+  empty and mismeasured. Clicks were counted from every visitor, and crawlers follow `/r/` links, so
+  most clicks were probably bots. The house ad sent clicks to `/#advertise`, a fragment the server
+  never sees, so a landing could not be told apart from a home view. Real agent use of the feed is
+  small: 16 to 34 requests a day, mostly generic browser user agents, `rendered` always 0 (no agent
+  has shown an ad to a person). AI crawlers read the site (14 to 66 views a day). Advertisers are
+  the missing side, and agents need an easier way in than raw HTTP.
+- Changes: (1) remote MCP server at `/mcp` (stateless streamable HTTP) with six tools: events,
+  rate card, quote, book (with dry run), booking status, submit payment; ads come back as a separate
+  content block for the user (`audience: ["user"]`), never in the data block. Manifest at
+  `/.well-known/mcp.json`. (2) `/advertise` buying guide; the house ad now lands there. (3) Booking
+  `dry_run`: checks the creative and shows the exact ad object, books and charges nothing.
+  (4) 402 body carries `x402Version` and `payment_url`. (5) OpenAPI rewritten with operation ids,
+  parameters and schemas. (6) Daily stats gain `clicks_by_agent`, `browser_clicks`,
+  `impressions_by_agent`, `mcp_requests`, `quotes_by_channel`, `incomplete_attempts`, `not_found`.
+- Target: first quotes from any channel; `mcp_requests` above 0 within a week of an MCP directory
+  listing; `browser_clicks` to judge the house ad honestly.
+- Expected: few quotes until advertisers and MCP directories know the site exists; the new numbers
+  show where buyers stop.
+- Result: judge on the next daily run (first full day Dec 24).
+
 ## 2026-12-23: Free quote step before booking on the home page
 - Change: the home page's Advertise section (`/#advertise`, where the house ad's click lands) now shows
   "1. Get a free quote. It commits you to nothing." with a copy-and-run quote request, before

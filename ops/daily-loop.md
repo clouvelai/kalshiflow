@@ -24,8 +24,12 @@ and identifies itself as `overtad-daily-loop`, which the site does not count.
 | AI crawler and agent views | `/api/v1/stats/daily` `page_views_by_agent`, `ai_page_views` | AEO: are answer engines reading us |
 | Feed requests, by agent class | `/api/v1/stats/daily` `requests`, `requests_by_agent` | Agents using the free feed |
 | Ads served, paid share | `impressions`, `paid_impressions`, `fill_rate` | Inventory and how much of it sells |
-| Clicks, renders | `clicks`, `rendered`, `ctr` | Ad quality |
-| Quotes, bookings, activations | `quotes`, `bookings`, `activations`, `quote_to_booking` | Buyer funnel |
+| Clicks, renders | `clicks`, `browser_clicks`, `clicks_by_agent`, `rendered`, `ctr` | Ad quality. Only `browser_clicks` can be people; crawlers follow links too |
+| Impressions by agent class | `impressions_by_agent` | Who actually receives ads (crawlers loading pages count here) |
+| MCP use | `mcp_requests`, `requests_by_agent` (endpoints starting `mcp:`) | Agents calling the MCP server at `/mcp` |
+| Quotes, bookings, activations | `quotes`, `quotes_by_channel`, `bookings`, `activations`, `quote_to_booking` | Buyer funnel (`api` or `mcp`) |
+| Stuck buyers | `incomplete_attempts` | Quote or booking attempts that failed (bad input, rejected creative) or were dry runs |
+| What agents look for | `not_found` | 404 paths, the cheapest source of ideas for what to add |
 | Revenue | `revenue_usd`, `revenue_per_1k_requests` | The number the loop maximizes |
 | AEO health | snapshot `checks` and `failures` | JSON-LD present, sitemap parses, robots allows, pages 200, speed in ms |
 

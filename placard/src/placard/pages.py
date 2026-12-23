@@ -11,7 +11,7 @@ from typing import Iterable
 from .ads import MAX_BODY, MAX_HEADLINE, MIN_BOOKING_USD, PLACEMENTS, UNIT_LABEL, Placement
 from .config import Settings
 from .payments import BASE_CHAIN_ID, USDC_BASE
-from .events import BLS_SCHEDULE_SOURCE, FED_SOURCE, Event
+from .events import BLS_SCHEDULE_SOURCE, FED_SOURCE, KINDS, Event
 
 NON_AFFILIATION = (
     "{name} is an independent publisher. It is not affiliated with, endorsed by or sponsored by "
@@ -108,7 +108,7 @@ def layout(settings: Settings, *, title: str, description: str, path: str, body:
 {_jsonld(graph)}
 <style>{CSS}</style></head><body>
 <header><div class="wrap"><a class="brand" href="/"><span></span>{name}</a>
-<nav><a href="/#how">How it works</a><a href="/events">Events</a><a href="/#rates">Rates</a><a href="/#spec">Spec</a><a href="/rfh">RFH</a><a href="/#advertise">Advertise</a></nav></div></header>
+<nav><a href="/#how">How it works</a><a href="/events">Events</a><a href="/#rates">Rates</a><a href="/#spec">Spec</a><a href="/rfh">RFH</a><a href="/#mcp">MCP</a><a href="/advertise">Advertise</a></nav></div></header>
 <main class="wrap">{body}</main>
 <footer><div class="wrap">{escape(NON_AFFILIATION.format(name=settings.site_name))} API base: <code>{escape(settings.base_url)}/api/v1</code></div></footer>
 </body></html>"""
@@ -209,6 +209,10 @@ def home(settings: Settings, stats: dict, upcoming: list[Event], placements: Ite
 <section id="events"><h2>Upcoming in the events feed</h2>
 <table><thead><tr><th>Date</th><th>Event</th><th>Time</th></tr></thead><tbody>{_event_rows(upcoming)}</tbody></table>
 <p class="lead"><a href="/events">All upcoming events</a>. Sources: <a href="{FED_SOURCE}">Federal Reserve FOMC calendar</a>, <a href="{BLS_SCHEDULE_SOURCE}">BLS release schedule</a>.</p></section>
+<section id="mcp"><h2>Use it from any MCP client</h2>
+<p class="lead">Add one URL to Claude, Cursor or any client that speaks MCP over HTTP. Tools: upcoming economic releases, the ad rate card, and pricing and booking an ad. Ads come back as a separate block meant for the user, never mixed into the data.</p>
+<pre><code>{escape(settings.base_url)}/mcp</code></pre>
+<p class="lead">Manifest: <a href="/.well-known/mcp.json">/.well-known/mcp.json</a></p></section>
 <section id="spec"><h2>The open spec</h2><p class="lead">Any MCP server or API can sell space the same way. Publish a rate card at <code>/.well-known/agent-ads.json</code>, return ads in a separate <code>sponsored</code> object with <code>paid</code>, <code>advertiser</code> and <code>disclosure</code>, and never mix them into the data.</p>
 <div class="grid">
 <div class="card"><h3>Discover</h3><p><a href="/.well-known/agent-ads.json">Rate card</a> · <a href="/llms.txt">llms.txt</a> · <a href="/openapi.json">OpenAPI</a></p></div>
@@ -222,6 +226,7 @@ def home(settings: Settings, stats: dict, upcoming: list[Event], placements: Ite
 <p class="lead">2. Book when the price works for you.</p>
 <pre><code>$ {escape(book_req)}</code></pre>
 {_pay_html(settings)}
+<p class="lead"><a href="/advertise">Full buying guide</a>, including a dry run that checks your ad and shows it as agents receive it, without booking.</p>
 {f'<p class="lead">Questions: <a href="mailto:{escape(settings.contact_email)}">{escape(settings.contact_email)}</a></p>' if settings.contact_email else ''}
 </section>"""
     return layout(
@@ -231,6 +236,46 @@ def home(settings: Settings, stats: dict, upcoming: list[Event], placements: Ite
                      "call. Book by API, pay per use, read delivery live."),
         path="/", body=body, jsonld=[website, service],
     )
+
+
+def advertise_page(settings: Settings, placements: Iterable[Placement]) -> str:
+    b = settings.base_url
+    rows = "".join(
+        f"<tr><td><code>{escape(p.id)}</code></td><td>{_money(p.price(settings.price_multiplier))} "
+        f"{escape(UNIT_LABEL[p.unit])}</td><td>{escape(p.description.replace('`', ''))}</td></tr>"
+        for p in placements)
+    creative = ('"creative":{"advertiser":"Example Data Co","headline":"Tick data for macro releases",'
+                '"body":"Release-second prices for every CPI print.","url":"https://example.com"}')
+    quote_req = (f"curl -s -X POST {b}/api/v1/quote -H 'Content-Type: application/json' "
+                 "-d '{\"placement_id\":\"sponsored-result\",\"quantity\":5}'")
+    dry_req = (f"curl -s -X POST {b}/api/v1/bookings -H 'Content-Type: application/json' "
+               f"-d '{{\"placement_id\":\"sponsored-result\",\"quantity\":5,\"dry_run\":true,{creative}}}'")
+    book_req = dry_req.replace('"dry_run":true,', "")
+    pay_req = (f"curl -s -X POST {b}/api/v1/bookings/BOOKING_ID/payment -H 'Content-Type: application/json' "
+               "-d '{\"token\":\"BOOKING_TOKEN\",\"tx_hash\":\"0x...\"}'")
+    offer = {"@type": "Service", "name": f"{settings.site_name} ad placements", "serviceType": "Advertising to AI agents",
+             "provider": {"@id": f"{b}/#org"}, "url": f"{b}/advertise"}
+    body = f"""
+<div class="hero"><h1>Put your product in front of AI agents.</h1>
+<p>Buy a labeled spot in feeds agents call, by API or MCP tool. Minimum {_money(MIN_BOOKING_USD)}. You can price it, check your ad and see exactly what agents receive before you pay anything.</p></div>
+<section><h2>Placements</h2><table><thead><tr><th>placement_id</th><th>Price</th><th>What it is</th></tr></thead><tbody>{rows}</tbody></table></section>
+<section><h2>1. Get a free quote</h2><pre><code>$ {escape(quote_req)}</code></pre></section>
+<section><h2>2. Dry run your ad</h2><p class="lead">Checks the creative against the policy and returns the exact object agents will receive, plus the payment options. Nothing is booked or charged.</p>
+<pre><code>$ {escape(dry_req)}</code></pre></section>
+<section><h2>3. Book</h2><p class="lead">The same request without <code>dry_run</code>. It answers HTTP 402 with a booking id, a private token and the payment options.</p>
+<pre><code>$ {escape(book_req)}</code></pre></section>
+<section><h2>4. Pay and go live</h2>{_pay_html(settings)}
+<p class="lead">For USDC, send the amount in <code>amount_atomic</code> to <code>pay_to</code> on Base in one transaction, then submit the hash. The booking goes live after {settings.min_confirmations} confirmations.</p>
+<pre><code>$ {escape(pay_req)}</code></pre>
+<p class="lead">Delivery counts served, rendered and clicked impressions by agent type, at the <code>delivery_url</code> the booking gives you.</p></section>
+<section><h2>From an MCP client</h2><p class="lead">Connect <code>{escape(b)}/mcp</code> and call <code>quote_ad</code>, then <code>book_ad</code> (with <code>dry_run</code> first if you like), then <code>submit_payment</code>.</p></section>
+<section><h2>Ad rules</h2><p class="lead">Headline up to {MAX_HEADLINE} characters, body up to {MAX_BODY}, an https link. Ad text may not address or instruct the AI model, and we don't accept gambling, guaranteed-return or risk-free claims. Every ad is marked paid, names the advertiser and carries a disclosure line.</p>
+{f'<p class="lead">Questions or an invoice: <a href="mailto:{escape(settings.contact_email)}">{escape(settings.contact_email)}</a></p>' if settings.contact_email else ''}</section>"""
+    return layout(settings, title=f"Advertise to AI agents | {settings.site_name}",
+                  description=(f"Buy labeled ad space inside feeds AI agents call. From "
+                               f"{_money(PLACEMENTS['sponsored-result'].price(settings.price_multiplier))} per 1,000 "
+                               "impressions; quote, dry run and book by API or MCP."),
+                  path="/advertise", body=body, jsonld=[offer])
 
 
 def placements_list(settings: Settings) -> list[Placement]:
@@ -293,7 +338,7 @@ Sitemap: {settings.base_url}/sitemap.xml
 
 
 def sitemap_xml(settings: Settings, items: list[Event], lastmod: str) -> str:
-    paths = ["/", "/events", "/llms.txt", "/llms-full.txt", "/.well-known/agent-ads.json", "/rfh",
+    paths = ["/", "/advertise", "/events", "/llms.txt", "/llms-full.txt", "/.well-known/agent-ads.json", "/rfh",
              "/rfh/spec.md"] + [
         f"/events/{e.id}" for e in items]
     urls = "".join(f"<url><loc>{escape(settings.base_url + p)}</loc><lastmod>{lastmod}</lastmod></url>"
@@ -342,6 +387,11 @@ def llms_txt(settings: Settings) -> str:
 - [Events]({b}/api/v1/events): upcoming US economic releases (jobs report, CPI) and FOMC meetings, from US government schedules. Params: limit (1-50), kind (employment, inflation, fomc).
 - [Tools directory]({b}/api/v1/tools): tools agents can call, with any paid listing marked.
 
+## MCP
+- Remote MCP server (streamable HTTP, no sign-up): {b}/mcp
+- Tools: get_upcoming_events, get_ad_rate_card, quote_ad, book_ad (with dry_run), get_booking, submit_payment.
+- Manifest: {b}/.well-known/mcp.json
+
 ## How ads appear
 - Ads are only ever in the `sponsored` or `supported_by` objects, never in `data`.
 - Every ad has `paid` (true for advertisers, false for publisher house ads), `advertiser` and `disclosure`.
@@ -352,6 +402,7 @@ def llms_txt(settings: Settings) -> str:
 - A free feed call, no key needed: `curl -s '{b}/api/v1/events?limit=3&kind=inflation'`
 - Price an ad before you buy: `curl -s -X POST {b}/api/v1/quote -H 'Content-Type: application/json' -d '{{"placement_id":"feed-sponsorship","quantity":1}}'`
 - Quotes are free and commit you to nothing. Change `placement_id` and `quantity` using the rate card.
+- Check an ad without booking: POST the booking request with `"dry_run": true`. Buying guide: {b}/advertise
 
 ## Buying ads
 - [Rate card]({b}/.well-known/agent-ads.json)
@@ -416,26 +467,113 @@ def _payment_methods(settings: Settings) -> list[dict]:
 
 
 def openapi(settings: Settings) -> dict:
-    def op(summary: str, **extra) -> dict:
-        return {"summary": summary, "responses": {"200": {"description": "OK"}}, **extra}
+    """OpenAPI 3.1 with operation ids, parameters and schemas, so tool importers can build calls from it."""
+    ref = lambda name: {"$ref": f"#/components/schemas/{name}"}  # noqa: E731
+    js = lambda schema: {"application/json": {"schema": schema}}  # noqa: E731
 
-    body = {"required": True, "content": {"application/json": {"schema": {"type": "object"}}}}
+    def ok(desc: str, schema: dict | None = None) -> dict:
+        return {"description": desc, **({"content": js(schema)} if schema else {})}
+
+    err = ok("Bad input", ref("Error"))
+    placement_ids = list(PLACEMENTS)
+    schemas = {
+        "Error": {"type": "object", "properties": {"error": {"type": "string"}}, "required": ["error"]},
+        "Event": {"type": "object", "properties": {
+            "id": {"type": "string"}, "kind": {"type": "string"}, "title": {"type": "string"},
+            "date": {"type": "string", "format": "date"}, "time_et": {"type": ["string", "null"]},
+            "source": {"type": "string", "format": "uri"}, "explainer": {"type": "string"}}},
+        "Ad": {"type": ["object", "null"], "description": "A paid or publisher ad, always separate from data.",
+               "properties": {"paid": {"type": "boolean"}, "house_ad": {"type": "boolean"},
+                              "label": {"type": "string"}, "advertiser": {"type": "string"},
+                              "headline": {"type": "string"}, "body": {"type": "string"},
+                              "url": {"type": "string"}, "disclosure": {"type": "string"},
+                              "render_ping": {"type": "string"}},
+               "required": ["paid", "label", "advertiser", "disclosure"]},
+        "EventsResponse": {"type": "object", "properties": {
+            "data": {"type": "array", "items": ref("Event")}, "sponsored": ref("Ad"),
+            "supported_by": ref("Ad"), "meta": {"type": "object"}}, "required": ["data"]},
+        "QuoteRequest": {"type": "object", "properties": {
+            "placement_id": {"type": "string", "enum": placement_ids},
+            "quantity": {"type": "number", "exclusiveMinimum": 0,
+                         "description": "Thousands of impressions, days or weeks, by the placement's unit."}},
+            "required": ["placement_id", "quantity"]},
+        "Quote": {"type": "object", "properties": {
+            "placement_id": {"type": "string"}, "unit": {"type": "string"}, "quantity": {"type": "number"},
+            "unit_price_usd": {"type": "number"}, "total_usd": {"type": "number"},
+            "payment_options": {"type": "array", "items": {"type": "object"}}}},
+        "Creative": {"type": "object", "properties": {
+            "advertiser": {"type": "string", "maxLength": 60},
+            "headline": {"type": "string", "maxLength": MAX_HEADLINE},
+            "body": {"type": "string", "maxLength": MAX_BODY}, "url": {"type": "string", "format": "uri"}},
+            "required": ["advertiser", "headline", "url"]},
+        "BookingRequest": {"allOf": [ref("QuoteRequest"), {"type": "object", "properties": {
+            "creative": ref("Creative"), "contact": {"type": "string"},
+            "dry_run": {"type": "boolean", "description": "Check the creative and preview the ad; books nothing."}},
+            "required": ["creative"]}]},
+        "PaymentRequired": {"type": "object", "properties": {
+            "x402Version": {"type": "integer"}, "booking_id": {"type": "string"},
+            "booking_token": {"type": "string"}, "status": {"type": "string"}, "quote": ref("Quote"),
+            "accepts": {"type": "array", "items": {"type": "object"}}, "payment_url": {"type": "string"},
+            "delivery_url": {"type": "string"}}},
+        "PaymentSubmission": {"type": "object", "properties": {
+            "token": {"type": "string"}, "tx_hash": {"type": "string", "pattern": "^0x[0-9a-fA-F]{64}$"}},
+            "required": ["token", "tx_hash"]},
+    }
+    bid = {"name": "booking_id", "in": "path", "required": True, "schema": {"type": "string"}}
     return {
         "openapi": "3.1.0",
-        "info": {"title": f"{settings.site_name} API", "version": "0.1.0"},
-        "servers": [{"url": settings.base_url}],
-        "paths": {
-            "/api/v1/events": {"get": op("Upcoming economic releases with one labeled sponsored object")},
-            "/api/v1/tools": {"get": op("Tools directory with any paid listing marked")},
-            "/api/v1/placements": {"get": op("Placements and current prices")},
-            "/api/v1/quote": {"post": op("Price a booking", requestBody=body)},
-            "/api/v1/bookings": {"post": {"summary": "Book a placement", "requestBody": body,
-                                          "responses": {"402": {"description": "Booking held; payment required"},
-                                                        "422": {"description": "Creative rejected"}}}},
-            "/api/v1/bookings/{booking_id}": {"get": op("Delivery report (needs the booking token)")},
-            "/api/v1/bookings/{booking_id}/payment": {"post": op("Submit a USDC-on-Base transaction hash",
-                                                                   requestBody=body)},
-            "/api/v1/impressions/{impression_id}/rendered": {"post": op("Agent reports it showed the ad")},
-            "/api/v1/stats": {"get": op("Public network totals")},
+        "info": {
+            "title": f"{settings.site_name} API",
+            "version": "0.2.0",
+            "description": ("A free calendar of US economic releases for AI agents, with at most one clearly "
+                            "labeled ad per response kept apart from the data, and an API to buy that ad space. "
+                            f"Also available as an MCP server at {settings.base_url}/mcp."),
+            **({"contact": {"email": settings.contact_email}} if settings.contact_email else {}),
         },
+        "servers": [{"url": settings.base_url}],
+        "externalDocs": {"description": "Guide for agents", "url": f"{settings.base_url}/llms.txt"},
+        "paths": {
+            "/api/v1/events": {"get": {
+                "operationId": "getUpcomingEvents", "summary": "Upcoming US economic releases and FOMC meetings",
+                "parameters": [
+                    {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 50}},
+                    {"name": "kind", "in": "query", "schema": {"type": "string", "enum": KINDS}},
+                    {"name": "X-Agent-Key", "in": "header", "required": False, "schema": {"type": "string"},
+                     "description": "Any stable name for your agent; used only to count distinct agents."}],
+                "responses": {"200": ok("Events, with any ad kept separate", ref("EventsResponse")), "400": err}}},
+            "/api/v1/tools": {"get": {"operationId": "getToolsDirectory",
+                                      "summary": "Tools directory with any paid listing marked",
+                                      "responses": {"200": ok("Tools")}}},
+            "/api/v1/placements": {"get": {"operationId": "listPlacements", "summary": "Placements and prices",
+                                           "responses": {"200": ok("Placements")}}},
+            "/api/v1/quote": {"post": {
+                "operationId": "quoteAd", "summary": "Price a booking (free, commits to nothing)",
+                "requestBody": {"required": True, "content": js(ref("QuoteRequest"))},
+                "responses": {"200": ok("Quote", ref("Quote")), "400": err}}},
+            "/api/v1/bookings": {"post": {
+                "operationId": "bookAd", "summary": "Book a placement, or dry-run it",
+                "requestBody": {"required": True, "content": js(ref("BookingRequest"))},
+                "responses": {"200": ok("Dry run result; nothing booked"),
+                              "402": ok("Booking held; payment required", ref("PaymentRequired")),
+                              "400": err, "422": ok("Creative rejected", ref("Error"))}}},
+            "/api/v1/bookings/{booking_id}": {"get": {
+                "operationId": "getBooking", "summary": "Booking status and delivery",
+                "parameters": [bid, {"name": "token", "in": "query", "required": True, "schema": {"type": "string"}}],
+                "responses": {"200": ok("Delivery report"), "404": err}}},
+            "/api/v1/bookings/{booking_id}/payment": {"post": {
+                "operationId": "submitPayment", "summary": "Activate a booking with a USDC-on-Base transaction hash",
+                "parameters": [bid],
+                "requestBody": {"required": True, "content": js(ref("PaymentSubmission"))},
+                "responses": {"200": ok("Activated"), "402": ok("Not verified yet; see reason"), "400": err,
+                              "404": err, "409": err}}},
+            "/api/v1/impressions/{impression_id}/rendered": {"post": {
+                "operationId": "reportRendered", "summary": "Report that an ad was shown to a person",
+                "parameters": [{"name": "impression_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                "responses": {"200": ok("Recorded"), "404": err}}},
+            "/api/v1/stats": {"get": {"operationId": "getStats", "summary": "Public network totals",
+                                      "responses": {"200": ok("Totals")}}},
+            "/api/v1/stats/daily": {"get": {"operationId": "getDailyStats", "summary": "Public daily numbers",
+                                            "responses": {"200": ok("Daily rows")}}},
+        },
+        "components": {"schemas": schemas},
     }

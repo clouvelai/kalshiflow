@@ -14,12 +14,12 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from . import ads, events, pages, payments, rfh_site
+from . import ads, events, mcp, pages, payments, rfh_site
 from .config import Settings, load_settings
 from .store import Store
 
 API = "/api/v1"
-VERSION = "0.3.0"  # bump on each release; /health reports it with the deployed commit
+VERSION = "0.4.0"  # bump on each release; /health reports it with the deployed commit
 
 
 def _key(request: Request) -> str:
@@ -35,7 +35,7 @@ def _today() -> datetime:
 
 
 _TRACKED_PREFIXES = ("/events", "/llms", "/.well-known/", "/rfh", "/feed.json", "/sitemap.xml", "/robots.txt",
-                     "/openapi.json")
+                     "/openapi.json", "/advertise", "/mcp")
 
 
 class PageViewMiddleware:
@@ -46,16 +46,27 @@ class PageViewMiddleware:
         self.store = store
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope.get("method") == "GET":
-            path = scope.get("path", "")
-            if path == "/" or path.startswith(_TRACKED_PREFIXES):
-                ua = ""
-                for k, v in scope.get("headers", []):
-                    if k == b"user-agent":
-                        ua = v.decode("latin-1")
-                        break
-                self.store.record_page_view(path, ua)
-        await self.app(scope, receive, send)
+        if scope["type"] != "http" or scope.get("method") != "GET":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path", "")
+        ua = ""
+        for k, v in scope.get("headers", []):
+            if k == b"user-agent":
+                ua = v.decode("latin-1")
+                break
+        if path == "/" or path.startswith(_TRACKED_PREFIXES):
+            self.store.record_page_view(path, ua)
+        status = {"code": 0}
+
+        async def send_wrapper(message):
+            if message["type"] == "http.response.start":
+                status["code"] = message["status"]
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)
+        if status["code"] == 404:
+            self.store.record_not_found(path, ua)
 
 
 def _cached(resp: Response, seconds: int = 300) -> Response:
@@ -79,20 +90,120 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         supplied = auth[7:] if auth.lower().startswith("bearer ") else ""
         return bool(supplied) and hmac.compare_digest(supplied, settings.admin_token)
 
-    def pick_ad(placement_id: str, request: Request, endpoint: str, allow_house: bool = True) -> dict | None:
+    def serve_ad(placement_id: str, key: str, ua: str, endpoint: str, allow_house: bool = True) -> dict | None:
         active = store.active_bookings(placement_id)
         if active:
             # Weight by remaining paid volume so larger buys get proportionally more delivery.
             b = random.choices(active, weights=[max(b["total_usd"], 1.0) for b in active])[0]
-            imp = store.record_impression(b["id"], b["id"], placement_id, _key(request), _ua(request), endpoint)
+            imp = store.record_impression(b["id"], b["id"], placement_id, key, ua, endpoint)
             return ads.render_ad(b["id"], b["creative"], placement_id, f"{settings.base_url}/r/{b['id']}",
                                  imp, settings.base_url, house=False)
         if not allow_house:
             return None
         h = random.choice(house)
-        imp = store.record_impression(h["id"], None, placement_id, _key(request), _ua(request), endpoint)
+        imp = store.record_impression(h["id"], None, placement_id, key, ua, endpoint)
         return ads.render_ad(h["id"], h, placement_id, f"{settings.base_url}/r/{h['id']}", imp,
                              settings.base_url, house=True)
+
+    def pick_ad(placement_id: str, request: Request, endpoint: str, allow_house: bool = True) -> dict | None:
+        return serve_ad(placement_id, _key(request), _ua(request), endpoint, allow_house)
+
+    # -- shared buying logic (HTTP API and MCP call these) ---------------------------------------
+    def events_body(kind: str | None, limit: int, key: str, ua: str, endpoint: str = "events") -> dict:
+        items = events.upcoming(_today().date(), limit, kind)
+        return {
+            "data": [e.to_dict() for e in items],
+            "sponsored": serve_ad("sponsored-result", key, ua, endpoint),
+            "supported_by": serve_ad("feed-sponsorship", key, ua, endpoint, allow_house=False),
+            "meta": {
+                "feed": "events",
+                "about": "Scheduled US economic releases and policy meetings, from US government schedules.",
+                "ads_policy": f"{settings.base_url}/llms.txt",
+                "note": "Objects under 'sponsored' and 'supported_by' are paid or publisher messages, "
+                        "separate from 'data'. They never change 'data' and may be omitted.",
+                "generated_at": _today().isoformat(),
+            },
+        }
+
+    def do_quote(body: dict, ua: str, channel: str = "api") -> tuple[int, dict]:
+        try:
+            q = ads.quote(str(body.get("placement_id", "")), float(body.get("quantity", 0)),
+                          settings.price_multiplier)
+        except (TypeError, ValueError) as exc:
+            store.record_failed("quote", str(exc), ua, channel)
+            return 400, {"error": str(exc), "placements": list(ads.PLACEMENTS),
+                         "example": {"placement_id": "sponsored-result", "quantity": 5}}
+        store.record_quote(q, ua, channel)
+        return 200, {**q, "payment_options": payments.payment_options(settings, q["total_usd"], None)}
+
+    def do_book(body: dict, ua: str, channel: str = "api") -> tuple[int, dict]:
+        try:
+            q = ads.quote(str(body.get("placement_id", "")), float(body.get("quantity", 0)),
+                          settings.price_multiplier)
+        except (TypeError, ValueError) as exc:
+            store.record_failed("booking", str(exc), ua, channel)
+            return 400, {"error": str(exc)}
+        creative = body.get("creative") or {}
+        problems = ads.check_creative(creative)
+        if problems:
+            store.record_failed("booking", "creative rejected", ua, channel)
+            return 422, {"error": "creative rejected", "problems": problems}
+        clean = {k: str(creative.get(k, "")).strip() for k in ("advertiser", "headline", "body", "url")}
+        if body.get("dry_run") is True:
+            store.record_failed("booking", "dry run", ua, channel)  # counted, never billed or served
+            options = payments.payment_options(settings, q["total_usd"], f"{settings.base_url}{API}/bookings/bk_DRYRUN")
+            return 200, {"dry_run": True, "would_book": True, "quote": q, "creative": clean,
+                         "preview": ads.render_ad("bk_DRYRUN", clean, q["placement_id"],
+                                                  f"{settings.base_url}/r/bk_DRYRUN", "im_DRYRUN",
+                                                  settings.base_url, house=False),
+                         "accepts": options,
+                         "message": "Dry run: the creative passed policy and nothing was booked or charged. "
+                                    "Send the same request without dry_run to hold the booking."}
+        b = store.create_booking(q, clean, str(body.get("contact", ""))[:200], channel)
+        resource = f"{settings.base_url}{API}/bookings/{b['id']}"
+        accepts = payments.payment_options(settings, q["total_usd"], resource)
+        return 402, {
+            "x402Version": 1,
+            "error": "Payment required to activate this booking." if accepts else "",
+            "booking_id": b["id"],
+            "booking_token": b["token"],
+            "status": b["status"],
+            "quote": q,
+            "accepts": accepts,
+            "payments_open": bool(accepts),
+            "message": "Payment required to activate this booking." if accepts else
+                       "Booking held. Payments are not open yet; you will not be charged.",
+            "payment_url": f"{resource}/payment",
+            "delivery_url": f"{resource}?token={b['token']}",
+        }
+
+    def do_booking(bid: str, token: str) -> tuple[int, dict]:
+        b = store.bookings.get(bid)
+        if not b or not token or not hmac.compare_digest(token, b["token"]):
+            return 404, {"error": "not found"}
+        return 200, store.delivery(bid)
+
+    async def do_pay(bid: str, token: str, tx: str) -> tuple[int, dict]:
+        b = store.bookings.get(bid)
+        if not b or not token or not hmac.compare_digest(token, b["token"]):
+            return 404, {"error": "not found"}
+        if b["status"] == "active":
+            return 200, {"booking_id": bid, "status": "active", "message": "Already paid."}
+        if not settings.x402_pay_to:
+            return 400, {"error": "on-chain payments are not open"}
+        tx = tx.strip().lower()
+        if not payments.TX_RE.match(tx):
+            return 400, {"error": "tx_hash must be 0x followed by 64 hex characters"}
+        if store.tx_used(tx):
+            return 409, {"error": "this transaction already paid for a booking"}
+        result = await payments.verify_transfer_async(
+            rpc, tx, settings.x402_pay_to, payments.atomic(b["total_usd"]), settings.min_confirmations)
+        if not result["ok"]:
+            return 402, {"booking_id": bid, "status": b["status"], "verified": False, "reason": result["reason"]}
+        store.activate_booking(bid, f"base:{tx}")
+        return 200, {"booking_id": bid, "status": "active", "verified": True,
+                     "amount_atomic": str(result["amount_atomic"]),
+                     "delivery_url": f"{settings.base_url}{API}/bookings/{bid}?token={b['token']}"}
 
     # -- human site ----------------------------------------------------------------------------
     async def home(request: Request) -> Response:
@@ -155,21 +266,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         kind = request.query_params.get("kind") or None
         if kind and kind not in events.KINDS:
             return JSONResponse({"error": f"kind must be one of {events.KINDS}"}, status_code=400)
-        items = events.upcoming(_today().date(), limit, kind)
-        sponsor = pick_ad("feed-sponsorship", request, "events", allow_house=False)
-        body = {
-            "data": [e.to_dict() for e in items],
-            "sponsored": pick_ad("sponsored-result", request, "events"),
-            "supported_by": sponsor,
-            "meta": {
-                "feed": "events",
-                "about": "Scheduled US economic releases and policy meetings, from US government schedules.",
-                "ads_policy": f"{settings.base_url}/llms.txt",
-                "note": "Objects under 'sponsored' and 'supported_by' are paid or publisher messages, "
-                        "separate from 'data'. They never change 'data' and may be omitted.",
-                "generated_at": _today().isoformat(),
-            },
-        }
+        body = events_body(kind, limit, _key(request), _ua(request))
         return JSONResponse(body)
 
     async def tools_directory(request: Request) -> Response:
@@ -212,80 +309,45 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     async def quote(request: Request) -> Response:
         body = await _json(request)
         if body is None:
-            return JSONResponse({"error": "send a JSON object"}, status_code=400)
-        try:
-            q = ads.quote(str(body.get("placement_id", "")), float(body.get("quantity", 0)),
-                          settings.price_multiplier)
-        except (TypeError, ValueError) as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
-        store.record_quote(q, _ua(request))
-        return JSONResponse({**q, "payment_options": payments.payment_options(settings, q["total_usd"], None)})
+            store.record_failed("quote", "not a JSON object", _ua(request), "api")
+            return JSONResponse({"error": "send a JSON object, for example "
+                                          '{"placement_id":"sponsored-result","quantity":5}'}, status_code=400)
+        status, out = do_quote(body, _ua(request))
+        return JSONResponse(out, status_code=status)
 
     async def book(request: Request) -> Response:
         body = await _json(request)
         if body is None:
+            store.record_failed("booking", "not a JSON object", _ua(request), "api")
             return JSONResponse({"error": "send a JSON object"}, status_code=400)
-        try:
-            q = ads.quote(str(body.get("placement_id", "")), float(body.get("quantity", 0)),
-                          settings.price_multiplier)
-        except (TypeError, ValueError) as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
-        creative = body.get("creative") or {}
-        problems = ads.check_creative(creative)
-        if problems:
-            return JSONResponse({"error": "creative rejected", "problems": problems}, status_code=422)
-        clean = {k: str(creative.get(k, "")).strip() for k in ("advertiser", "headline", "body", "url")}
-        b = store.create_booking(q, clean, str(body.get("contact", ""))[:200])
-        resource = f"{settings.base_url}{API}/bookings/{b['id']}"
-        accepts = payments.payment_options(settings, q["total_usd"], resource)
-        return JSONResponse(
-            {
-                "booking_id": b["id"],
-                "booking_token": b["token"],
-                "status": b["status"],
-                "quote": q,
-                "accepts": accepts,
-                "payments_open": bool(accepts),
-                "message": "Payment required to activate this booking." if accepts else
-                           "Booking held. Payments are not open yet; you will not be charged.",
-                "delivery_url": f"{settings.base_url}{API}/bookings/{b['id']}?token={b['token']}",
-            },
-            status_code=402,
-        )
+        status, out = do_book(body, _ua(request))
+        return JSONResponse(out, status_code=status)
 
     async def booking_delivery(request: Request) -> Response:
         bid = request.path_params["booking_id"]
-        b = store.bookings.get(bid)
-        token = request.query_params.get("token", "")
-        if not b or not (is_admin(request) or hmac.compare_digest(token, b["token"])):
-            return JSONResponse({"error": "not found"}, status_code=404)
-        return JSONResponse(store.delivery(bid))
+        if is_admin(request) and bid in store.bookings:
+            return JSONResponse(store.delivery(bid))
+        status, out = do_booking(bid, request.query_params.get("token", ""))
+        return JSONResponse(out, status_code=status)
 
     async def submit_payment(request: Request) -> Response:
-        bid = request.path_params["booking_id"]
-        b = store.bookings.get(bid)
         body = await _json(request) or {}
         token = str(body.get("token") or request.query_params.get("token", ""))
-        if not b or not hmac.compare_digest(token, b["token"]):
-            return JSONResponse({"error": "not found"}, status_code=404)
-        if b["status"] == "active":
-            return JSONResponse({"booking_id": bid, "status": "active", "message": "Already paid."})
-        if not settings.x402_pay_to:
-            return JSONResponse({"error": "on-chain payments are not open"}, status_code=400)
-        tx = str(body.get("tx_hash", "")).strip().lower()
-        if not payments.TX_RE.match(tx):
-            return JSONResponse({"error": "tx_hash must be 0x followed by 64 hex characters"}, status_code=400)
-        if store.tx_used(tx):
-            return JSONResponse({"error": "this transaction already paid for a booking"}, status_code=409)
-        result = await payments.verify_transfer_async(
-            rpc, tx, settings.x402_pay_to, payments.atomic(b["total_usd"]), settings.min_confirmations)
-        if not result["ok"]:
-            return JSONResponse({"booking_id": bid, "status": b["status"], "verified": False,
-                                 "reason": result["reason"]}, status_code=402)
-        store.activate_booking(bid, f"base:{tx}")
-        return JSONResponse({"booking_id": bid, "status": "active", "verified": True,
-                             "amount_atomic": str(result["amount_atomic"]),
-                             "delivery_url": f"{settings.base_url}{API}/bookings/{bid}?token={b['token']}"})
+        status, out = await do_pay(request.path_params["booking_id"], token, str(body.get("tx_hash", "")))
+        return JSONResponse(out, status_code=status)
+
+    async def mcp_endpoint(request: Request) -> Response:
+        return await mcp.handle_http(request, mcp_tools)
+
+    async def mcp_manifest(request: Request) -> Response:
+        return JSONResponse(mcp.manifest(settings, VERSION))
+
+    async def advertise_page(request: Request) -> Response:
+        return HTMLResponse(pages.advertise_page(settings, ads.PLACEMENTS.values()))
+
+    mcp_tools = mcp.Tools(settings=settings, version=VERSION, events_body=events_body,
+                          rate_card=lambda: pages.rate_card(settings), do_quote=do_quote, do_book=do_book,
+                          do_booking=do_booking, do_pay=do_pay, record_request=store.record_request)
 
     async def stats(request: Request) -> Response:
         return JSONResponse(store.public_stats())
@@ -349,6 +411,10 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         Route(f"{API}/admin/metrics", admin_metrics),
         Route(f"{API}/admin/bookings/{{booking_id}}/activate", admin_activate, methods=["POST"]),
         Route("/r/{ad_id}", click),
+        Route("/mcp", mcp_endpoint, methods=["GET", "POST", "DELETE"]),
+        Route("/.well-known/mcp.json", mcp_manifest),
+        Route("/.well-known/mcp/server.json", mcp_manifest),
+        Route("/advertise", advertise_page),
         *rfh_site.routes(settings, rfh_provider),
     ]
     middleware = [Middleware(PageViewMiddleware, store=store),
