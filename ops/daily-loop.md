@@ -95,7 +95,7 @@ yesterday's change, today's change, any failure found, and anything that needs t
 
 ## Guardrails
 
-- Event dates in `placard/src/placard/events.py` come only from the official pages named there (BLS, BEA, Federal Reserve), never from memory. GDP and PCE are listed through June 2027; add the rest when BEA's page shows them, and add 2028 dates as agencies publish them.
+- Event dates in `placard/src/placard/events.py` come only from the official pages named there (BLS, BEA, Federal Reserve), never from memory. BLS and BEA dates are listed through December 2027 and FOMC meetings through January 2028; add 2028 dates as agencies publish them. After comparing every date with its source, update `CALENDAR_CHECKED` there: the release pages show it to readers. A release page returns 404 once its last date has passed.
 
 - One change per day. No growth change on a day the site failed a check that could not be fixed.
 - Never force-push or rewrite history. Push only fast-forward commits to `main`.

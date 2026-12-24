@@ -20,6 +20,7 @@ uv run pytest
 | --- | --- |
 | `/` | Human site with live totals and one labeled site ad |
 | `/events`, `/events/{id}` | Server-rendered event pages with schema.org `Event` data |
+| `/releases/{code}` | "When is the next X?" answered in one sentence, then every date (cpi, empsit, fomc, gdp, jolts, pio, ppi) |
 | `/llms.txt`, `/llms-full.txt` | Guide for agents; the full version adds every upcoming event |
 | `/robots.txt`, `/sitemap.xml` | Crawl rules (AI crawlers welcome) and every public page |
 | `/feed.json` | JSON Feed of upcoming events |
@@ -44,7 +45,7 @@ uv run pytest
 Every page is plain server-rendered HTML with no client-side scripts, so crawlers and agents see
 the full content on the first request. Each page has a canonical URL, Open Graph tags and
 schema.org JSON-LD (`Organization`, `WebSite`, `Service` with priced offers, `ItemList`, `Event`
-with New York time offsets). `llms.txt`, `llms-full.txt`, a sitemap, a JSON Feed, an OpenAPI file
+and `FAQPage`, with New York time offsets). `llms.txt`, `llms-full.txt`, a sitemap, a JSON Feed, an OpenAPI file
 and the agent rate card cover machine readers. Pages are cacheable for five minutes.
 
 ## Settings (environment)

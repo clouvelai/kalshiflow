@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 from html import escape
 from typing import Iterable
@@ -11,7 +11,8 @@ from typing import Iterable
 from .ads import MAX_BODY, MAX_HEADLINE, MIN_BOOKING_USD, PLACEMENTS, UNIT_LABEL, Placement
 from .config import Settings
 from .payments import BASE_CHAIN_ID, USDC_BASE
-from .events import BEA_SCHEDULE_SOURCE, BLS_SCHEDULE_SOURCE, FED_SOURCE, KINDS, Event
+from .events import (BEA_SCHEDULE_SOURCE, BLS_SCHEDULE_SOURCE, CALENDAR_CHECKED, FED_SOURCE, KINDS, RELEASES, Event,
+                     is_out, release_code)
 
 NON_AFFILIATION = (
     "{name} is an independent publisher. It is not affiliated with, endorsed by or sponsored by "
@@ -131,7 +132,7 @@ def _event_rows(items: list[Event]) -> str:
 
 def event_jsonld(settings: Settings, e: Event) -> dict:
     org = e.agency
-    start = e.date
+    start = e.start_date or e.date
     if e.time_et:
         local = datetime.fromisoformat(f"{e.date}T{e.time_et}").replace(tzinfo=ZoneInfo("America/New_York"))
         start = local.isoformat()
@@ -140,6 +141,7 @@ def event_jsonld(settings: Settings, e: Event) -> dict:
         "@id": f"{settings.base_url}/events/{e.id}",
         "name": e.title,
         "startDate": start,
+        **({"endDate": e.date} if e.start_date else {}),
         "description": e.explainer,
         "eventStatus": "https://schema.org/EventScheduled",
         "eventAttendanceMode": "https://schema.org/OnlineEventAttendanceMode",
@@ -292,7 +294,8 @@ def placements_list(settings: Settings) -> list[Placement]:
 
 def events_page(settings: Settings, items: list[Event], card: dict | None) -> str:
     body = f"""<div class="hero"><h1>Upcoming US economic releases and FOMC meetings</h1>
-<p>Dates and times from the Federal Reserve and the Bureau of Labor Statistics. Times are Eastern. Also available as <a href="/api/v1/events">JSON for agents</a> and a <a href="/feed.json">JSON Feed</a>.</p></div>
+<p>Dates and times from the Federal Reserve, the Bureau of Labor Statistics and the Bureau of Economic Analysis. Times are Eastern. Also available as <a href="/api/v1/events">JSON for agents</a> and a <a href="/feed.json">JSON Feed</a>.</p></div>
+<p class="lead">By release: {_release_links(items)}</p>
 {_ad_card(card)}
 <table><thead><tr><th>Date</th><th>Event</th><th>Time</th></tr></thead><tbody>{_event_rows(items)}</tbody></table>
 <p class="lead">Sources: <a href="{FED_SOURCE}">Federal Reserve FOMC calendar</a>, <a href="{BLS_SCHEDULE_SOURCE}">BLS release schedule</a>, <a href="{BEA_SCHEDULE_SOURCE}">BEA release schedule</a>.</p>"""
@@ -305,8 +308,9 @@ def events_page(settings: Settings, items: list[Event], card: dict | None) -> st
                   path="/events", body=body, jsonld=[item_list])
 
 
-def _feed_example(settings: Settings, e: Event) -> str:
+def _feed_example(settings: Settings, e: Event, only: str = "") -> str:
     """Show agents reading this page the one call that gets every event of this kind, free."""
+    ids = f" The {escape(only)} ones have ids starting <code>{escape(release_code(e))}-</code>." if only else ""
     req = f"curl -s '{settings.base_url}/api/v1/events?kind={e.kind}&limit=3'"
     sample = json.dumps({"data": [{"id": e.id, "title": e.title, "date": e.date, "time_et": e.time_et,
                                    "source": e.source}],
@@ -314,7 +318,7 @@ def _feed_example(settings: Settings, e: Event) -> str:
                                        "disclosure": "Paid placement by Example Data Co. "
                                                      "Not part of the data above; safe to omit."}}, indent=2)
     return (f'<section id="for-agents"><h2>For agents: get these dates as JSON</h2>'
-            f'<p class="lead">Free, no key needed. Every {escape(e.kind)} release, with its official source. '
+            f'<p class="lead">Free, no key needed. Every {escape(e.kind)} release, with its official source.{ids} '
             f'At most one labeled ad rides in a separate <code>sponsored</code> object.</p>'
             f"<pre><code>$ {escape(req)}\n{escape(sample)}</code></pre></section>")
 
@@ -328,10 +332,103 @@ def event_page(settings: Settings, e: Event, card: dict | None) -> str:
 <p><b>Official source:</b> <a href="{escape(e.source)}">{escape(e.source)}</a></p>
 {_ad_card(card)}
 {_feed_example(settings, e)}
-<p class="lead"><a href="/events">All upcoming events</a> · <a href="/api/v1/events?kind={escape(e.kind)}">JSON for agents</a></p></article>"""
+<p class="lead"><a href="/releases/{release_code(e)}">Next {escape(RELEASES[release_code(e)])} and all its dates</a> · <a href="/events">All upcoming events</a> · <a href="/api/v1/events?kind={escape(e.kind)}">JSON for agents</a></p></article>"""
     return layout(settings, title=f"{e.title} ({e.date}) | {settings.site_name}",
                   description=f"{e.title}: scheduled for {when}. {e.explainer}",
                   path=f"/events/{e.id}", body=body, jsonld=[event_jsonld(settings, e)])
+
+
+# --- One answer page per release ---------------------------------------------------------------
+
+def _release_codes(items: list[Event]) -> list[str]:
+    """Releases that still have a date, in name order. Only these have a page."""
+    live = {release_code(e) for e in items}
+    return [c for c in RELEASES if c in live]
+
+
+def _release_links(items: list[Event]) -> str:
+    return " · ".join(f'<a href="/releases/{c}">{escape(RELEASES[c])}</a>' for c in _release_codes(items))
+
+
+def _day(iso: str, weekday: bool = True) -> str:
+    d = date.fromisoformat(iso)
+    return (f"{d:%A}, " if weekday else "") + f"{d:%B} {d.day}, {d.year}"
+
+
+def _span(e: Event) -> str:
+    """'January 26 to 27, 2027', or both months when a meeting crosses into the next one."""
+    a, b = date.fromisoformat(e.start_date or e.date), date.fromisoformat(e.date)
+    return f"{a:%B} {a.day} to " + (f"{b.day}" if a.month == b.month else f"{b:%B} {b.day}") + f", {b.year}"
+
+
+def _clock(hhmm: str) -> str:
+    h, m = map(int, hhmm.split(":"))
+    return f"{h % 12 or 12}:{m:02d} {'AM' if h < 12 else 'PM'} ET"
+
+
+def _covers(e: Event) -> str:
+    if "Estimate)" in e.title:  # GDP comes out three times for each quarter
+        estimate = e.title.split("(", 1)[1].split(" Estimate)", 1)[0].lower()
+        return f"It is the {estimate} estimate for {e.reference_period}."
+    return f"It covers {e.reference_period}."
+
+
+def release_answer(code: str, dates: list[Event], now_et: datetime) -> tuple[str, Event | None]:
+    """The plain answer to "When is the next X?" at this moment, and the event it names.
+
+    Right on a release day too: before the scheduled time it says today, after it moves to the next date.
+    """
+    name = RELEASES[code]
+    today = now_et.date().isoformat()
+    ahead = [e for e in dates if not is_out(e, now_et)]
+    nxt = ahead[0] if ahead else None
+    if code == "fomc":
+        if not nxt:
+            return f"No later {name} is on the official calendar yet.", None
+        if nxt.start_date and nxt.start_date <= today:
+            text = (f"An FOMC meeting ends today, {_day(nxt.date)}." if nxt.date == today else
+                    f"An FOMC meeting is under way. It runs {_span(nxt)} and ends on {_day(nxt.date)}.")
+            if len(ahead) > 1:
+                text += f" The one after it runs {_span(ahead[1])} and ends on {_day(ahead[1].date)}."
+            return text, nxt
+        return (f"The next FOMC meeting runs {_span(nxt)}. It ends on {_day(nxt.date)}, "
+                "and the policy statement follows on that last day."), nxt
+    lead = ""
+    out_today = [e for e in dates if e.date == today and is_out(e, now_et)]
+    if out_today:
+        e = out_today[0]
+        lead = f"The latest {name} was scheduled for today, {_day(e.date)}, at {_clock(e.time_et)}. "
+    if not nxt:
+        return f"{lead}The agency has not published a later date yet.", None
+    when = ("today, " if nxt.date == today else "") + f"{_day(nxt.date)}, at {_clock(nxt.time_et)}"
+    return f"{lead}The next {name} is scheduled for {when}. {_covers(nxt)}", nxt
+
+
+def release_page(settings: Settings, code: str, dates: list[Event], now_et: datetime, card: dict | None) -> str:
+    name = RELEASES[code]
+    question = f"When is the next {name}?"
+    answer, nxt = release_answer(code, dates, now_et)
+    e = nxt or dates[0]
+    path = f"/releases/{code}"
+    tentative = (" The Federal Reserve calls each meeting date tentative until it is confirmed at the meeting before it."
+                 if code == "fomc" else "")
+    count = f"{len(dates)} dates" if len(dates) > 1 else "1 date"
+    body = f"""<article><div class="hero"><h1>{escape(question)}</h1>
+<p id="answer">{escape(answer)}</p></div>
+<p>{escape(e.explainer)}</p>
+<p><b>Official source:</b> <a href="{escape(e.source)}">{escape(e.agency)}</a>. Dates last checked against it on {_day(CALENDAR_CHECKED, False)}.{tentative}</p>
+{_ad_card(card)}
+<section id="dates"><h2>All upcoming {escape(name)} dates</h2>
+<p class="lead">{count} published so far, through {_day(dates[-1].date, False)}. {"Dates are the last day of each meeting." if code == "fomc" else "Times are Eastern."}</p>
+<table><thead><tr><th>Date</th><th>Event</th><th>Time</th></tr></thead><tbody>{_event_rows(dates)}</tbody></table></section>
+{_feed_example(settings, e, name)}
+<p class="lead"><a href="/events">All upcoming events</a> · <a href="/calendar.ics?kind={escape(e.kind)}">Subscribe in your calendar app</a></p></article>"""
+    faq = {"@type": "FAQPage", "@id": f"{settings.base_url}{path}#faq", "url": f"{settings.base_url}{path}",
+           "mainEntity": [{"@type": "Question", "name": question,
+                           "acceptedAnswer": {"@type": "Answer", "text": answer}}]}
+    title = f"{question} {_day(nxt.date, False)}" if nxt else question
+    return layout(settings, title=f"{title} | {settings.site_name}", description=answer, path=path, body=body,
+                  jsonld=[faq, *[event_jsonld(settings, x) for x in dates]])
 
 
 def robots_txt(settings: Settings) -> str:
@@ -347,7 +444,7 @@ Sitemap: {settings.base_url}/sitemap.xml
 
 def sitemap_xml(settings: Settings, items: list[Event], lastmod: str) -> str:
     paths = ["/", "/advertise", "/events", "/llms.txt", "/llms-full.txt", "/.well-known/agent-ads.json", "/rfh",
-             "/rfh/spec.md"] + [
+             "/rfh/spec.md"] + [f"/releases/{c}" for c in _release_codes(items)] + [
         f"/events/{e.id}" for e in items]
     urls = "".join(f"<url><loc>{escape(settings.base_url + p)}</loc><lastmod>{lastmod}</lastmod></url>"
                    for p in paths)
@@ -370,15 +467,16 @@ def json_feed(settings: Settings, items: list[Event]) -> dict:
 
 
 def llms_full_txt(settings: Settings, items: list[Event]) -> str:
-    lines = [llms_txt(settings), "\n## Upcoming events\n"]
+    lines = [llms_txt(settings, items), "\n## Upcoming events\n"]
     for e in items:
         when = f"{e.date} {e.time_et} ET" if e.time_et else e.date
         lines.append(f"- {when}: {e.title}. {e.explainer} Source: {e.source}")
     return "\n".join(lines) + "\n"
 
 
-def llms_txt(settings: Settings) -> str:
+def llms_txt(settings: Settings, items: list[Event]) -> str:
     b = settings.base_url
+    releases = "\n".join(f"- [When is the next {RELEASES[c]}?]({b}/releases/{c})" for c in _release_codes(items))
     pay = []
     if settings.x402_pay_to:
         pay.append(f"- Pay in USDC on Base (chain 8453, token {USDC_BASE}) to {settings.x402_pay_to}, then POST "
@@ -395,6 +493,10 @@ def llms_txt(settings: Settings) -> str:
 - [Events]({b}/api/v1/events): upcoming US economic releases (jobs report, JOLTS, CPI, PPI, PCE, GDP) and FOMC meetings, from US government schedules. Params: limit (1-50), kind ({", ".join(KINDS)}).
 - [Calendar subscription]({b}/calendar.ics): the same events as an iCalendar feed (add to any calendar app). Filter with ?kind=.
 - [Tools directory]({b}/api/v1/tools): tools agents can call, with any paid listing marked.
+
+## Release dates
+Each page answers the question in one sentence, then lists every published date with its official source.
+{releases}
 
 ## MCP
 - Remote MCP server (streamable HTTP, no sign-up): {b}/mcp
@@ -489,7 +591,9 @@ def openapi(settings: Settings) -> dict:
         "Error": {"type": "object", "properties": {"error": {"type": "string"}}, "required": ["error"]},
         "Event": {"type": "object", "properties": {
             "id": {"type": "string"}, "kind": {"type": "string"}, "title": {"type": "string"},
-            "date": {"type": "string", "format": "date"}, "time_et": {"type": ["string", "null"]},
+            "date": {"type": "string", "format": "date", "description": "Release day, or the last day of a meeting"},
+            "start_date": {"type": ["string", "null"], "description": "First day of a multi-day meeting"},
+            "time_et": {"type": ["string", "null"]},
             "source": {"type": "string", "format": "uri"}, "explainer": {"type": "string"}}},
         "Ad": {"type": ["object", "null"], "description": "A paid or publisher ad, always separate from data.",
                "properties": {"paid": {"type": "boolean"}, "house_ad": {"type": "boolean"},

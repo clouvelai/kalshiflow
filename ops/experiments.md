@@ -2,6 +2,19 @@
 
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
+## 2026-12-24: One answer page per economic release (v0.5.1)
+- Change: `/releases/<code>` for cpi, empsit, fomc, gdp, jolts, pio and ppi answers "When is the next X?" in
+  one sentence, then lists every published date with its official source. The answer runs on New York time
+  and moves to the next date once a release's scheduled time has passed. One labeled site ad sits below the
+  answer. FAQPage and Event structured data. Linked from `/events`, each event page, `llms.txt` and the sitemap.
+- Also: `/events`, the sitemap, `feed.json` and `llms-full.txt` list every event (they stopped at 50, after
+  Aug 31). BEA's 2027 schedule now shows July to December, so GDP and PCE gain 12 dates; the FOMC's January 2028
+  meeting is added. 81 events. All dates compared with the BLS, BEA and Federal Reserve pages on Dec 24.
+  Events carry `start_date` for multi-day meetings.
+- Target: AI page views (32 on Dec 23) and feed requests (24 on Dec 23).
+- Expected: answer engines and crawlers pick up seven pages that match a common question word for word.
+- Result: judge on the next daily run (first full day Dec 25; read `/releases/*` in `page_views_by_path`).
+
 ## 2026-12-23 (evening): Buy from a web form, calendar subscription, more releases (v0.5.0)
 - Changes: (1) `/advertise` gets a plain HTML form (no JavaScript, no account): get a quote, preview
   the ad exactly as agents receive it, or book it and see how to pay, then submit a USDC transaction
@@ -15,6 +28,7 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
 - Target: `quotes_by_channel.web` and `bookings` once outreach starts; feed requests including
   `calendar.ics`; event-page views on the new kinds.
 - Result: judge on the next daily run.
+- Dec 24 (partial): 0 quotes, `/advertise` 14 views. Keep; outreach hasn't started.
 
 ## 2026-12-23: Diagnosis, MCP server, buying guide with dry run, funnel tracking (v0.4.0)
 - Diagnosis of 41 house-ad clicks and 0 quotes (Dec 20 to 23). The funnel was not broken; it was
@@ -37,6 +51,7 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
 - Expected: few quotes until advertisers and MCP directories know the site exists; the new numbers
   show where buyers stop.
 - Result: judge on the next daily run (first full day Dec 24).
+- Dec 24 (partial): 0 quotes, 0 MCP calls. Keep; no directory listing or outreach yet.
 
 ## 2026-12-23: Free quote step before booking on the home page
 - Change: the home page's Advertise section (`/#advertise`, where the house ad's click lands) now shows

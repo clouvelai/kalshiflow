@@ -96,6 +96,11 @@ def main() -> int:
         if "Event" not in checks["event_page"]["jsonld"]:
             failures.append("event page lacks Event JSON-LD")
 
+    release_html = check("release_page", "/releases/cpi")
+    checks["release_page"]["jsonld"] = sorted(set(jsonld_types(release_html)))
+    if not {"FAQPage", "Event"} <= set(checks["release_page"]["jsonld"]):
+        failures.append("release page lacks FAQPage or Event JSON-LD")
+
     for name, path in [("llms", "/llms.txt"), ("llms_full", "/llms-full.txt"), ("openapi", "/openapi.json")]:
         check(name, path)
 

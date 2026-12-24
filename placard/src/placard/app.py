@@ -7,6 +7,7 @@ import os
 import random
 from datetime import datetime, timezone
 from urllib.parse import parse_qs
+from zoneinfo import ZoneInfo
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -20,7 +21,7 @@ from .config import Settings, load_settings
 from .store import Store
 
 API = "/api/v1"
-VERSION = "0.5.0"  # bump on each release; /health reports it with the deployed commit
+VERSION = "0.5.1"  # bump on each release; /health reports it with the deployed commit
 
 
 def _key(request: Request) -> str:
@@ -35,8 +36,13 @@ def _today() -> datetime:
     return datetime.now(timezone.utc)
 
 
-_TRACKED_PREFIXES = ("/events", "/llms", "/.well-known/", "/rfh", "/feed.json", "/sitemap.xml", "/robots.txt",
-                     "/openapi.json", "/advertise", "/mcp", "/calendar.ics")
+def _now_et() -> datetime:
+    """New York time: release dates are Eastern, so the calendar turns over at midnight there."""
+    return _today().astimezone(ZoneInfo("America/New_York"))
+
+
+_TRACKED_PREFIXES = ("/events", "/releases/", "/llms", "/.well-known/", "/rfh", "/feed.json", "/sitemap.xml",
+                     "/robots.txt", "/openapi.json", "/advertise", "/mcp", "/calendar.ics")
 
 
 class PageViewMiddleware:
@@ -111,7 +117,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
 
     # -- shared buying logic (HTTP API and MCP call these) ---------------------------------------
     def events_body(kind: str | None, limit: int, key: str, ua: str, endpoint: str = "events") -> dict:
-        items = events.upcoming(_today().date(), limit, kind)
+        items = events.upcoming(_now_et().date(), limit, kind)
         return {
             "data": [e.to_dict() for e in items],
             "sponsored": serve_ad("sponsored-result", key, ua, endpoint),
@@ -209,12 +215,12 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     # -- human site ----------------------------------------------------------------------------
     async def home(request: Request) -> Response:
         card = pick_ad("site-card", request, "home")
-        html = pages.home(settings, store.public_stats(), events.upcoming(_today().date(), 6),
+        html = pages.home(settings, store.public_stats(), events.upcoming(_now_et().date(), 6),
                           ads.PLACEMENTS.values(), card)
         return HTMLResponse(html)
 
     def _all_upcoming() -> list:
-        return events.upcoming(_today().date(), 50)
+        return events.upcoming(_now_et().date(), None)
 
     async def events_index(request: Request) -> Response:
         return _cached(HTMLResponse(pages.events_page(settings, _all_upcoming(),
@@ -225,6 +231,15 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         if e is None:
             return HTMLResponse("<h1>Not found</h1>", status_code=404)
         return _cached(HTMLResponse(pages.event_page(settings, e, pick_ad("site-card", request, "event-page"))))
+
+    async def release_detail(request: Request) -> Response:
+        code = request.path_params["code"]
+        now = _now_et()
+        dates = events.release_dates(code, now.date()) if code in events.RELEASES else []
+        if not dates:
+            return HTMLResponse("<h1>Not found</h1>", status_code=404)
+        return _cached(HTMLResponse(pages.release_page(settings, code, dates, now,
+                                                       pick_ad("site-card", request, "release-page"))))
 
     async def robots(request: Request) -> Response:
         return _cached(PlainTextResponse(pages.robots_txt(settings)))
@@ -244,7 +259,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
 
     # -- agent discovery -----------------------------------------------------------------------
     async def llms_txt(request: Request) -> Response:
-        return _cached(PlainTextResponse(pages.llms_txt(settings) + rfh_site.llms_section(settings)))
+        return _cached(PlainTextResponse(pages.llms_txt(settings, _all_upcoming())
+                                         + rfh_site.llms_section(settings)))
 
     async def rate_card(request: Request) -> Response:
         return JSONResponse(pages.rate_card(settings))
@@ -379,8 +395,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         if kind and kind not in events.KINDS:
             return PlainTextResponse(f"kind must be one of {events.KINDS}", status_code=400)
         store.record_request("calendar.ics", _key(request), _ua(request))
-        items = [e for e in events.CALENDAR if e.date >= _today().date().isoformat()
-                 and (kind is None or e.kind == kind)]
+        items = events.upcoming(_now_et().date(), None, kind)
         return _cached(Response(pages.calendar_ics(settings, items, _today()), media_type="text/calendar"), 3600)
 
     mcp_tools = mcp.Tools(settings=settings, version=VERSION, events_body=events_body,
@@ -429,6 +444,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         Route("/health", health),
         Route("/events", events_index),
         Route("/events/{event_id}", event_detail),
+        Route("/releases/{code}", release_detail),
         Route("/robots.txt", robots),
         Route("/sitemap.xml", sitemap),
         Route("/feed.json", feed_json),

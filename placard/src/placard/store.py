@@ -15,6 +15,8 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
+from .events import RELEASES
+
 
 def _now() -> float:
     return time.time()
@@ -78,6 +80,8 @@ def agent_class(user_agent: str) -> str:
 def path_group(path: str) -> str:
     if path.startswith("/events/"):
         return "/events/:id"
+    if path.startswith("/releases/") and path.removeprefix("/releases/") not in RELEASES:
+        return "/releases/:unknown"
     return path
 
 

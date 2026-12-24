@@ -7,7 +7,7 @@ No exchange data is used. Refresh this list from the sources below; never type d
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from datetime import date
+from datetime import date, datetime
 
 FED_SOURCE = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
 BLS_EMPSIT_SOURCE = "https://www.bls.gov/schedule/news_release/empsit.htm"
@@ -19,6 +19,20 @@ BEA_SCHEDULE_SOURCE = "https://www.bea.gov/news/schedule/next-year"
 
 AGENCY = {"fed": "Board of Governors of the Federal Reserve System", "bls": "U.S. Bureau of Labor Statistics",
           "bea": "U.S. Bureau of Economic Analysis"}
+
+# One answer page per release at /releases/<code>. Codes are the event id prefixes.
+RELEASES = {
+    "cpi": "CPI report",
+    "empsit": "jobs report",
+    "fomc": "FOMC meeting",
+    "gdp": "GDP report",
+    "jolts": "JOLTS report",
+    "pio": "PCE inflation report",
+    "ppi": "PPI report",
+}
+
+# The day every date below was last compared with the official schedules. Update it with each re-check.
+CALENDAR_CHECKED = "2026-12-24"
 
 EXPLAINERS = {
     "fomc": (
@@ -54,6 +68,7 @@ class Event:
     explainer: str
     source: str
     agency: str = AGENCY["bls"]
+    start_date: str | None = None  # first day, for meetings that run over several days
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -71,6 +86,7 @@ def _fomc(start: str, end: str, sep: bool, note: str = "") -> Event:
         explainer=EXPLAINERS["fomc-sep" if sep else "fomc"],
         source=FED_SOURCE,
         agency=AGENCY["fed"],
+        start_date=start,
     )
 
 
@@ -128,8 +144,8 @@ def _pio(release: str, ref: str) -> Event:
     return _bea("pio", "inflation", release, f"Personal Income and Outlays (PCE prices), {ref}", ref)
 
 
-# FOMC, jobs report and CPI through June read on 2026-12-19; the rest read from the sources above on
-# 2026-12-23 (BLS release pages for CPI, PPI and JOLTS; BEA 2027 schedule for GDP and PCE).
+# Every date read from the sources above and compared again on 2026-12-24 (see CALENDAR_CHECKED): the FOMC
+# calendar, the BLS page for each release, and the BEA 2027 schedule, which now runs through December 2027.
 CALENDAR: list[Event] = sorted(
     [
         _fomc("2027-01-26", "2027-01-27", sep=False),
@@ -140,6 +156,7 @@ CALENDAR: list[Event] = sorted(
         _fomc("2027-09-14", "2027-09-15", sep=True),
         _fomc("2027-10-26", "2027-10-27", sep=False, note="monetary policy strategy meeting"),
         _fomc("2027-11-16", "2027-11-17", sep=True),
+        _fomc("2028-01-25", "2028-01-26", sep=False),
         _empsit("2027-01-08", "December 2026"),
         _empsit("2027-02-05", "January 2027"),
         _empsit("2027-03-05", "February 2027"),
@@ -180,12 +197,24 @@ CALENDAR: list[Event] = sorted(
         _gdp("2027-04-29", "Advance", "1st Quarter 2027"),
         _gdp("2027-05-27", "Second", "1st Quarter 2027"),
         _gdp("2027-06-25", "Third", "1st Quarter 2027"),
+        _gdp("2027-07-29", "Advance", "2nd Quarter 2027"),
+        _gdp("2027-08-25", "Second", "2nd Quarter 2027"),
+        _gdp("2027-09-30", "Third", "2nd Quarter 2027"),
+        _gdp("2027-10-28", "Advance", "3rd Quarter 2027"),
+        _gdp("2027-11-24", "Second", "3rd Quarter 2027"),
+        _gdp("2027-12-22", "Third", "3rd Quarter 2027"),
         _pio("2027-01-28", "December 2026"),
         _pio("2027-02-25", "January 2027"),
         _pio("2027-03-31", "February 2027"),
         _pio("2027-04-29", "March 2027"),
         _pio("2027-05-27", "April 2027"),
         _pio("2027-06-25", "May 2027"),
+        _pio("2027-07-29", "June 2027"),
+        _pio("2027-08-25", "July 2027"),
+        _pio("2027-09-30", "August 2027"),
+        _pio("2027-10-28", "September 2027"),
+        _pio("2027-11-24", "October 2027"),
+        _pio("2027-12-22", "November 2027"),
     ],
     key=lambda e: (e.date, e.id),
 )
@@ -193,7 +222,28 @@ CALENDAR: list[Event] = sorted(
 KINDS = sorted({e.kind for e in CALENDAR})
 
 
-def upcoming(today: date, limit: int = 10, kind: str | None = None) -> list[Event]:
+def upcoming(today: date, limit: int | None = 10, kind: str | None = None) -> list[Event]:
+    """Events from today on. The public API caps a call at 50; pass limit=None for all of them."""
     iso = today.isoformat()
     items = [e for e in CALENDAR if e.date >= iso and (kind is None or e.kind == kind)]
-    return items[: max(1, min(limit, 50))]
+    return items if limit is None else items[: max(1, min(limit, 50))]
+
+
+def release_code(e: Event) -> str:
+    return e.id.split("-", 1)[0]
+
+
+def release_dates(code: str, today: date) -> list[Event]:
+    """Every date of one release from today on, with no cap."""
+    return [e for e in upcoming(today, None) if release_code(e) == code]
+
+
+def is_out(e: Event, now_et: datetime) -> bool:
+    """True once the scheduled time has passed, in New York time.
+
+    The Federal Reserve calendar gives no clock time, so a meeting counts until its last day is over.
+    """
+    today = now_et.date().isoformat()
+    if e.date != today or not e.time_et:
+        return e.date < today
+    return now_et.strftime("%H:%M") >= e.time_et
