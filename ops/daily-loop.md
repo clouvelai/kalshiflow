@@ -37,6 +37,18 @@ Compare the last full day with the day before and with the 7-day average from ea
 Counts reset on each deploy unless the service has a volume (see "Owner setup"); when a day looks
 like a reset, compare snapshot totals instead of daily rows, and say so in the log.
 
+## Plan milestones to check (from the Dec 24 profit plan)
+
+Report where each stands in the daily note, and flag a miss on its date.
+
+| By | Milestone | Change course if |
+| --- | --- | --- |
+| 2026-12-31 | Listed in the MCP registry; first 3 advertiser emails sent (owner's sends) | n/a |
+| 2027-01-15 | 50 MCP calls a day (`mcp_requests`) | under 10 a day two weeks after listing |
+| 2027-01-31 | First paying advertiser; publisher kit built | 0 paid after 20 advertiser contacts |
+| 2027-03-31 | 10 outside publishers serving Overtad ads, first payouts | fewer than 3 join after 30 asked |
+| 2027-06-30 | $1,000 a month revenue | below that: keep Overtad as a low-cost showcase |
+
 ## 2. Judge yesterday's change
 
 Open the newest entry in `ops/experiments.md`. Write its result under it: the metric it targeted,
