@@ -13,6 +13,10 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
   Events carry `start_date` for multi-day meetings.
 - Target: AI page views (32 on Dec 23) and feed requests (24 on Dec 23).
 - Expected: answer engines and crawlers pick up seven pages that match a common question word for word.
+- Live checks on Dec 24: build 80ffa51. PageSpeed Insights, mobile, `/releases/cpi`: 100 for performance,
+  accessibility, best practices and SEO; main content in 0.8 s. Structured data on all seven pages parses and has
+  the fields schema.org events need; the public validator asked for a human check, so it wasn't used. Google's
+  event guide says online-only events can't get its event listing, so expect no Google event cards from this markup.
 - Result: judge on the next daily run (first full day Dec 25; read `/releases/*` in `page_views_by_path`).
 
 ## 2026-12-23 (evening): Buy from a web form, calendar subscription, more releases (v0.5.0)
