@@ -45,8 +45,8 @@ Report where each stands in the daily note, and flag a miss on its date.
 | --- | --- | --- |
 | 2026-12-31 | Listed in the MCP registry; first 3 advertiser emails sent (owner's sends) | n/a |
 | 2027-01-15 | 50 MCP calls a day (`mcp_requests`) | under 10 a day two weeks after listing |
-| 2027-01-31 | First paying advertiser; publisher kit built | 0 paid after 20 advertiser contacts |
-| 2027-03-31 | 10 outside publishers serving Overtad ads, first payouts | fewer than 3 join after 30 asked |
+| 2027-01-31 | First paying advertiser; 5 to 10 MCP server owners asked whether they'd serve labeled ads (owner's yes to ask) | 0 paid after 20 contacts; fewer than 2 owners interested means drop the network |
+| 2027-03-31 | Only if the demand test passed: publisher kit built, 10 outside publishers, first payouts | fewer than 3 join after 30 asked |
 | 2027-06-30 | $1,000 a month revenue | below that: keep Overtad as a low-cost showcase |
 
 ## 2. Judge yesterday's change
