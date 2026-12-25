@@ -165,6 +165,9 @@ def summarize(payload: dict) -> dict:
         out["ppi"] = ppi
 
     for code, v in out.items():
+        if code in ("cpi", "ppi"):
+            v["method"] = ("Percent changes are computed from the published index levels and can differ from "
+                           "the agency's headline figure by 0.1 point.")
         v["source"] = SOURCES[code]
         v["agency"] = "U.S. Bureau of Labor Statistics"
     return out
