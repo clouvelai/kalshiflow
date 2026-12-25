@@ -19,6 +19,10 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
   run (EuKollab-run); "order" isn't in the tool's listed values, so it doesn't look like a buyer we misled. No
   caller named itself as a known assistant. Three event calls came from generic HTTP libraries, whose purpose the
   log can't show.
+- Live checks on Dec 25: build d24372f. HTTP `release=cpi` gives the January 13 answer, an unknown code gives 400, and
+  the plain call is unchanged. `mcp_calls` for Dec 25 shows the same split as above (5, 3, 1, 1). The live MCP server
+  serves the new tool list; the `release` call itself was tested over MCP only locally, because this session can't
+  POST to overtad.com. The registry proof file is still served. The checks added about five requests to that day's counts.
 - Consequence for the Jan 15 milestone (50 MCP calls a day): `mcp_requests` counts checks too, so judge it on
   tool calls in `mcp_calls`, without `initialize`.
 - Result: judge on the next daily run (first full day Dec 26).
