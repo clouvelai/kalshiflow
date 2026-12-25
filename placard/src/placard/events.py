@@ -222,10 +222,15 @@ CALENDAR: list[Event] = sorted(
 KINDS = sorted({e.kind for e in CALENDAR})
 
 
-def upcoming(today: date, limit: int | None = 10, kind: str | None = None) -> list[Event]:
-    """Events from today on. The public API caps a call at 50; pass limit=None for all of them."""
+def upcoming(today: date, limit: int | None = 10, kind: str | None = None,
+             release: str | None = None) -> list[Event]:
+    """Events from today on, optionally of one kind or one release (a RELEASES code).
+
+    The public API caps a call at 50; pass limit=None for all of them.
+    """
     iso = today.isoformat()
-    items = [e for e in CALENDAR if e.date >= iso and (kind is None or e.kind == kind)]
+    items = [e for e in CALENDAR if e.date >= iso and (kind is None or e.kind == kind)
+             and (release is None or release_code(e) == release)]
     return items if limit is None else items[: max(1, min(limit, 50))]
 
 
@@ -235,7 +240,7 @@ def release_code(e: Event) -> str:
 
 def release_dates(code: str, today: date) -> list[Event]:
     """Every date of one release from today on, with no cap."""
-    return [e for e in upcoming(today, None) if release_code(e) == code]
+    return upcoming(today, None, release=code)
 
 
 def is_out(e: Event, now_et: datetime) -> bool:

@@ -1,6 +1,8 @@
 """MCP server, dry runs, buying-funnel tracking and the advertise page."""
 
+from placard import events
 from test_app import GOOD, TX, fake_rpc, make
+from test_releases import at
 
 
 def rpc_call(c, method, params=None, mid=1, ua="Claude-User"):
@@ -142,7 +144,6 @@ def test_mcp_manifest_and_openapi_are_complete():
 
 
 def test_new_release_kinds_from_official_schedules():
-    from placard import events
     assert set(events.KINDS) == {"employment", "fomc", "growth", "inflation"}
     by_id = {e.id: e for e in events.CALENDAR}
     assert by_id["jolts-2027-01-05"].time_et == "10:00" and by_id["jolts-2027-01-05"].kind == "employment"
@@ -207,3 +208,79 @@ def test_mcp_registry_auth_file():
     r = c2.get("/.well-known/mcp-registry-auth", follow_redirects=False)
     assert r.status_code == 200 and r.text.strip() == "v=MCPv1; k=ed25519; p=abc="
     assert r.headers["content-type"].startswith("text/plain")
+
+
+def test_one_release_gets_the_same_answer_over_mcp_and_http(monkeypatch):
+    at(monkeypatch, 2026, 12, 25, 12, 0)
+    c, _ = make()
+    http = c.get("/api/v1/events?release=cpi").json()
+    res = tool(c, "get_upcoming_events", {"release": "cpi"})
+    sc = res["structuredContent"]
+    assert http["answer"] == sc["answer"] == ("The next CPI report is scheduled for Wednesday, January 13, 2027, "
+                                              "at 8:30 AM ET. It covers December 2026.")
+    assert http["data"] == sc["data"] and len(http["data"]) == 10
+    assert all(e["id"].startswith("cpi-") for e in http["data"])
+    # The answer is in the data block; the ad stays labeled in its own user block and out of the answer.
+    data_block, ad_block = res["content"]
+    assert sc["answer"] in data_block["text"] and "\"sponsored\":" not in data_block["text"]
+    assert ad_block["annotations"]["audience"] == ["user"] and "From the publisher" in ad_block["text"]
+    assert http["sponsored"]["label"] and http["sponsored"]["headline"] not in http["answer"]
+    # Callers that don't ask for one release see the response they always got.
+    assert list(c.get("/api/v1/events").json()) == ["data", "sponsored", "supported_by", "meta"]
+    assert "answer" not in tool(c, "get_upcoming_events", {"kind": "inflation"})["structuredContent"]
+    for code in events.RELEASES:
+        shown = c.get(f"/api/v1/events?release={code}&limit=1").json()
+        assert len(shown["data"]) == 1 and shown["answer"] in c.get(f"/releases/{code}").text
+
+
+def test_release_answer_moves_on_once_the_report_is_out(monkeypatch):
+    at(monkeypatch, 2027, 1, 13, 8, 30)
+    c, _ = make()
+    answer = c.get("/api/v1/events?release=cpi&limit=1").json()["answer"]
+    assert "The next CPI report is scheduled for Thursday, February 11, 2027" in answer
+
+
+def test_unknown_release_fails_both_ways():
+    c, _ = make()
+    r = c.get("/api/v1/events?release=nope")
+    assert r.status_code == 400 and "cpi" in r.json()["error"]
+    for bad in ("nope", ["cpi"], 7):
+        res = tool(c, "get_upcoming_events", {"release": bad})
+        assert res["isError"] is True and "cpi" in res["structuredContent"]["error"]
+
+
+def test_release_is_documented_for_agents():
+    c, _ = make()
+    schema = next(t for t in rpc_call(c, "tools/list").json()["result"]["tools"]
+                  if t["name"] == "get_upcoming_events")["inputSchema"]["properties"]["release"]
+    params = c.get("/openapi.json").json()["paths"]["/api/v1/events"]["get"]["parameters"]
+    in_openapi = next(p for p in params if p["name"] == "release")
+    assert schema["enum"] == in_openapi["schema"]["enum"] == list(events.RELEASES)
+    assert "events?release=cpi&limit=1" in c.get("/llms.txt").text
+
+
+def test_daily_stats_count_mcp_calls_by_tool_and_hide_what_callers_typed():
+    c, store = make()
+    rpc_call(c, "initialize", {})
+    tool(c, "get_upcoming_events", {"release": "cpi"})
+    tool(c, "get_upcoming_events")
+    rpc_call(c, "tools/call", {"name": "someone@example.com"})
+    # A name saved before this rule existed is hidden too.
+    store._record({**store.events[0], "endpoint": "mcp:old-junk"})
+    c.get("/api/v1/events")
+    raw = c.get("/api/v1/stats/daily")
+    day = raw.json()["days"][-1]
+    assert day["mcp_calls"] == {"get_upcoming_events": 2, "unknown_tool": 2, "initialize": 1}
+    assert sum(day["mcp_calls"].values()) == day["mcp_requests"] == 5 and day["requests"] == 6
+    assert "example.com" not in raw.text and "old-junk" not in raw.text
+
+
+def test_booking_an_unknown_placement_says_what_exists():
+    c, store = make()
+    args = {"placement_id": "order", "quantity": 1, "creative": GOOD}
+    res = tool(c, "book_ad", args)
+    out = res["structuredContent"]
+    assert res["isError"] is True and out == c.post("/api/v1/bookings", json=args).json()
+    assert "sponsored-result" in out["placements"]
+    # The example works as given, and books nothing.
+    assert tool(c, "book_ad", out["example"])["structuredContent"]["would_book"] is True and not store.bookings

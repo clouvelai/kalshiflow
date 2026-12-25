@@ -1,0 +1,54 @@
+{
+  "base": "https://overtad.com",
+  "checks": {
+    "health": {
+      "commit": "5056fc7",
+      "status": "healthy",
+      "version": "0.5.1"
+    }
+  },
+  "daily": [
+    {
+      "activations": 0,
+      "ai_page_views": 74,
+      "bookings": 0,
+      "clicks": 7,
+      "day": "2026-12-24",
+      "fill_rate": 0.0,
+      "impressions": 215,
+      "mcp_requests": 0,
+      "page_views": 505,
+      "paid_impressions": 0,
+      "quotes": 0,
+      "requests": 31,
+      "revenue_usd": 0.0
+    },
+    {
+      "activations": 0,
+      "ai_page_views": 63,
+      "bookings": 0,
+      "clicks": 2,
+      "day": "2026-12-25",
+      "fill_rate": 0.0,
+      "impressions": 155,
+      "incomplete_attempts": {
+        "booking: unknown placement 'order'": 1
+      },
+      "mcp_requests": 112,
+      "page_views": 377,
+      "paid_impressions": 0,
+      "partial": true,
+      "quotes": 1,
+      "quotes_by_channel": {
+        "mcp": 1
+      },
+      "requests": 129,
+      "revenue_usd": 0.0
+    }
+  ],
+  "failures": [
+    "The daily run did not check structured data or page speed."
+  ],
+  "note": "Numbers as read by the daily run; Dec 25 is partial, read shortly before 19:22 UTC. Health is from before the v0.5.2 deploy.",
+  "taken_at": "2026-12-25"
+}

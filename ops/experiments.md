@@ -3,13 +3,33 @@
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
 
+## 2026-12-25: Ask for one report, and count which MCP tools get called (v0.5.2)
+- Change: `get_upcoming_events` over MCP and `/api/v1/events` over HTTP accept `release` (cpi, empsit, fomc, gdp,
+  jolts, pio, ppi). They then return only that release, plus a top-level `answer`: the same sentence its
+  `/releases/` page shows. Callers who don't pass it get the response they always got. Ad labels unchanged.
+- Also: daily stats gain `mcp_calls`, a count per tool (`initialize` is a client connecting). Tool names that
+  Overtad doesn't offer are counted together as `unknown_tool`, so nothing a caller typed is shown. A booking for
+  an unknown placement now gets the list of placements and a dry-run example, as a failed quote already did.
+- Target: `mcp_calls.get_upcoming_events` per day. Baseline Dec 25 before this change: 5.
+- Expected: agents answering "when is the next CPI report?" call the tool instead of reading a page.
+- Dec 25 MCP traffic, from the host's request log (16:45 to 19:22 UTC): 112 counted calls = 102 `initialize` and 10
+  tool calls. Most callers name themselves as directory indexers or health checks, and they started a minute after
+  the registry listing. The tool calls, matched by response size: 5 events, 3 rate card, 1 quote and 1 booking. The
+  quote came from a probe (BAPC-Paron-Probe). The booking for placement "order" came from a directory's automated
+  run (EuKollab-run); "order" isn't in the tool's listed values, so it doesn't look like a buyer we misled. No
+  caller named itself as a known assistant. Three event calls came from generic HTTP libraries, whose purpose the
+  log can't show.
+- Consequence for the Jan 15 milestone (50 MCP calls a day): `mcp_requests` counts checks too, so judge it on
+  tool calls in `mcp_calls`, without `initialize`.
+- Result: judge on the next daily run (first full day Dec 26).
+
 ## 2026-12-25: Listed in the official MCP Registry as com.overtad/overtad
 - Change: published with the owner's yes (Dec 25 16:41 UTC). Domain proved by the public record at
   `/.well-known/mcp-registry-auth` (Railway variable `PLACARD_MCP_REGISTRY_AUTH`); version 0.5.1, remote
   `https://overtad.com/mcp`. The signing key lived only in that session and is gone; to update the listing,
   make a new Ed25519 key, set the new public record in the variable, redeploy, then sign in and publish.
 - Target: `mcp_requests` above 0 within days; 50 a day by Jan 15 (plan milestone).
-- Result: judge on the next daily runs.
+- Dec 25 (partial): 112 MCP calls on day one, mostly directory checks (see the entry above). Keep.
 
 ## 2026-12-24: One answer page per economic release (v0.5.1)
 - Change: `/releases/<code>` for cpi, empsit, fomc, gdp, jolts, pio and ppi answers "When is the next X?" in
@@ -27,6 +47,8 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
   the fields schema.org events need; the public validator asked for a human check, so it wasn't used. Google's
   event guide says online-only events can't get its event listing, so expect no Google event cards from this markup.
 - Result: judge on the next daily run (first full day Dec 25; read `/releases/*` in `page_views_by_path`).
+- Dec 25 (partial): keep. AI page views went from 32 on Dec 23 to 74 on Dec 24 (partly before launch) and 63 so far on
+  Dec 25. `/releases/*` had 13 views on Dec 24 and 9 so far on Dec 25.
 
 ## 2026-12-23 (evening): Buy from a web form, calendar subscription, more releases (v0.5.0)
 - Changes: (1) `/advertise` gets a plain HTML form (no JavaScript, no account): get a quote, preview

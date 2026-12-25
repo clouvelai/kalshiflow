@@ -490,7 +490,7 @@ def llms_txt(settings: Settings, items: list[Event]) -> str:
 > {settings.tagline}. Free feeds for AI agents, with at most one clearly labeled ad per response.
 
 ## Feeds
-- [Events]({b}/api/v1/events): upcoming US economic releases (jobs report, JOLTS, CPI, PPI, PCE, GDP) and FOMC meetings, from US government schedules. Params: limit (1-50), kind ({", ".join(KINDS)}).
+- [Events]({b}/api/v1/events): upcoming US economic releases (jobs report, JOLTS, CPI, PPI, PCE, GDP) and FOMC meetings, from US government schedules. Params: limit (1-50), kind ({", ".join(KINDS)}), release ({", ".join(RELEASES)}).
 - [Calendar subscription]({b}/calendar.ics): the same events as an iCalendar feed (add to any calendar app). Filter with ?kind=.
 - [Tools directory]({b}/api/v1/tools): tools agents can call, with any paid listing marked.
 
@@ -500,7 +500,7 @@ Each page answers the question in one sentence, then lists every published date 
 
 ## MCP
 - Remote MCP server (streamable HTTP, no sign-up): {b}/mcp
-- Tools: get_upcoming_events, get_ad_rate_card, quote_ad, book_ad (with dry_run), get_booking, submit_payment.
+- Tools: get_upcoming_events (pass release to ask when one report is next), get_ad_rate_card, quote_ad, book_ad (with dry_run), get_booking, submit_payment.
 - Manifest: {b}/.well-known/mcp.json
 
 ## How ads appear
@@ -511,6 +511,7 @@ Each page answers the question in one sentence, then lists every published date 
 
 ## Quick start (copy and run)
 - A free feed call, no key needed: `curl -s '{b}/api/v1/events?limit=3&kind=inflation'`
+- One report: `curl -s '{b}/api/v1/events?release=cpi&limit=1'` adds `answer`, one sentence that says when the next CPI report is. On a release day `data` still lists today's report after it is out, so read `answer` for the next one.
 - Price an ad before you buy: `curl -s -X POST {b}/api/v1/quote -H 'Content-Type: application/json' -d '{{"placement_id":"feed-sponsorship","quantity":1}}'`
 - Quotes are free and commit you to nothing. Change `placement_id` and `quantity` using the rate card.
 - Check an ad without booking: POST the booking request with `"dry_run": true`. Buying guide: {b}/advertise
@@ -603,6 +604,7 @@ def openapi(settings: Settings) -> dict:
                               "render_ping": {"type": "string"}},
                "required": ["paid", "label", "advertiser", "disclosure"]},
         "EventsResponse": {"type": "object", "properties": {
+            "answer": {"type": "string", "description": "Only with `release`: one sentence saying when the next one is."},
             "data": {"type": "array", "items": ref("Event")}, "sponsored": ref("Ad"),
             "supported_by": ref("Ad"), "meta": {"type": "object"}}, "required": ["data"]},
         "QuoteRequest": {"type": "object", "properties": {
@@ -651,6 +653,9 @@ def openapi(settings: Settings) -> dict:
                 "parameters": [
                     {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 50}},
                     {"name": "kind", "in": "query", "schema": {"type": "string", "enum": KINDS}},
+                    {"name": "release", "in": "query", "schema": {"type": "string", "enum": list(RELEASES)},
+                     "description": "Only this release, and adds `answer`: "
+                                    + ", ".join(f"{c} = {n}" for c, n in RELEASES.items()) + "."},
                     {"name": "X-Agent-Key", "in": "header", "required": False, "schema": {"type": "string"},
                      "description": "Any stable name for your agent; used only to count distinct agents."}],
                 "responses": {"200": ok("Events, with any ad kept separate", ref("EventsResponse")), "400": err}}},

@@ -23,7 +23,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from .ads import PLACEMENTS
-from .events import KINDS
+from .events import KINDS, RELEASES
 
 SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 LATEST = SUPPORTED_VERSIONS[0]
@@ -62,9 +62,15 @@ TOOL_DEFS: list[dict] = [
         "name": "get_upcoming_events",
         "title": "Upcoming US economic releases",
         "description": "Upcoming US economic releases (jobs report, JOLTS, CPI, PPI, PCE, GDP) and FOMC "
-                       "meetings, with dates, Eastern times and official government sources. Free. A labeled ad may ride along in a separate block.",
+                       "meetings, with dates, Eastern times and official government sources. To answer a "
+                       "question like \"when is the next CPI report?\", pass release and read `answer`, one "
+                       "sentence that is right at the time of the call. Free. A labeled ad may ride along in "
+                       "a separate block.",
         "inputSchema": {"type": "object", "properties": {
             "kind": {"type": "string", "enum": KINDS, "description": "Filter by kind of event."},
+            "release": {"type": "string", "enum": list(RELEASES),
+                        "description": "Only this release, plus a one-sentence `answer` naming its next date: "
+                                       + ", ".join(f"{c} = {n}" for c, n in RELEASES.items()) + "."},
             "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}}},
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     },
@@ -128,6 +134,9 @@ TOOL_DEFS: list[dict] = [
 ]
 
 
+TOOL_NAMES = frozenset(t["name"] for t in TOOL_DEFS)
+
+
 def instructions(settings) -> str:
     return (f"{settings.site_name} serves a free calendar of US economic releases for agents, and sells clearly "
             "labeled ad space in it. Ads come only in a separate content block meant for the user and under "
@@ -181,11 +190,14 @@ async def call_tool(tools: Tools, name: str, args: dict, key: str, ua: str) -> d
         kind = args.get("kind") or None
         if kind and kind not in KINDS:
             return _tool_result({"error": f"kind must be one of {KINDS}"}, True)
+        release = args.get("release") or None
+        if release and (not isinstance(release, str) or release not in RELEASES):
+            return _tool_result({"error": f"release must be one of {list(RELEASES)}"}, True)
         try:
             limit = int(args.get("limit", 10))
         except (TypeError, ValueError):
             return _tool_result({"error": "limit must be a whole number"}, True)
-        return _tool_result(tools.events_body(kind, limit, key, ua, "mcp"))
+        return _tool_result(tools.events_body(kind, limit, key, ua, "mcp", release))
     if name == "get_ad_rate_card":
         return _tool_result(tools.rate_card())
     if name == "quote_ad":

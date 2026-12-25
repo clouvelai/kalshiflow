@@ -21,7 +21,7 @@ from .config import Settings, load_settings
 from .store import Store
 
 API = "/api/v1"
-VERSION = "0.5.1"  # bump on each release; /health reports it with the deployed commit
+VERSION = "0.5.2"  # bump on each release; /health reports it with the deployed commit
 
 
 def _key(request: Request) -> str:
@@ -116,9 +116,16 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         return serve_ad(placement_id, _key(request), _ua(request), endpoint, allow_house)
 
     # -- shared buying logic (HTTP API and MCP call these) ---------------------------------------
-    def events_body(kind: str | None, limit: int, key: str, ua: str, endpoint: str = "events") -> dict:
-        items = events.upcoming(_now_et().date(), limit, kind)
+    def events_body(kind: str | None, limit: int, key: str, ua: str, endpoint: str = "events",
+                    release: str | None = None) -> dict:
+        """The feed response. With a release code it also answers "when is the next one?", as its page does."""
+        now = _now_et()
+        items = events.upcoming(now.date(), limit, kind, release)
+        answer = {}
+        if release:
+            answer = {"answer": pages.release_answer(release, events.release_dates(release, now.date()), now)[0]}
         return {
+            **answer,
             "data": [e.to_dict() for e in items],
             "sponsored": serve_ad("sponsored-result", key, ua, endpoint),
             "supported_by": serve_ad("feed-sponsorship", key, ua, endpoint, allow_house=False),
@@ -149,7 +156,10 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
                           settings.price_multiplier)
         except (TypeError, ValueError) as exc:
             store.record_failed("booking", str(exc), ua, channel)
-            return 400, {"error": str(exc)}
+            return 400, {"error": str(exc), "placements": list(ads.PLACEMENTS),
+                         "example": {"placement_id": "sponsored-result", "quantity": 5, "dry_run": True,
+                                     "creative": {"advertiser": "Your company", "headline": "What you offer",
+                                                  "url": "https://example.com"}}}
         creative = body.get("creative") or {}
         problems = ads.check_creative(creative)
         if problems:
@@ -283,7 +293,10 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         kind = request.query_params.get("kind") or None
         if kind and kind not in events.KINDS:
             return JSONResponse({"error": f"kind must be one of {events.KINDS}"}, status_code=400)
-        body = events_body(kind, limit, _key(request), _ua(request))
+        release = request.query_params.get("release") or None
+        if release and release not in events.RELEASES:
+            return JSONResponse({"error": f"release must be one of {list(events.RELEASES)}"}, status_code=400)
+        body = events_body(kind, limit, _key(request), _ua(request), release=release)
         return JSONResponse(body)
 
     async def tools_directory(request: Request) -> Response:

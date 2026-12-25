@@ -26,7 +26,7 @@ and identifies itself as `overtad-daily-loop`, which the site does not count.
 | Ads served, paid share | `impressions`, `paid_impressions`, `fill_rate` | Inventory and how much of it sells |
 | Clicks, renders | `clicks`, `browser_clicks`, `clicks_by_agent`, `rendered`, `ctr` | Ad quality. Only `browser_clicks` can be people; crawlers follow links too |
 | Impressions by agent class | `impressions_by_agent` | Who actually receives ads (crawlers loading pages count here) |
-| MCP use | `mcp_requests`, `requests_by_agent` (endpoints starting `mcp:`) | Agents calling the MCP server at `/mcp` |
+| MCP use | `mcp_calls` (per tool), `mcp_requests` (total) | Tool calls show use. `initialize` is only a client connecting, which directory checks do all day, so leave it out when judging demand |
 | Quotes, bookings, activations | `quotes`, `quotes_by_channel` (`api`, `mcp` or `web` form), `bookings`, `activations`, `quote_to_booking` | Buyer funnel (`api` or `mcp`) |
 | Stuck buyers | `incomplete_attempts` | Quote or booking attempts that failed (bad input, rejected creative) or were dry runs |
 | What agents look for | `not_found` | 404 paths, the cheapest source of ideas for what to add |
@@ -44,7 +44,7 @@ Report where each stands in the daily note, and flag a miss on its date.
 | By | Milestone | Change course if |
 | --- | --- | --- |
 | 2026-12-31 | Listed in the MCP registry; first 3 advertiser emails sent (owner's sends) | n/a |
-| 2027-01-15 | 50 MCP calls a day (`mcp_requests`) | under 10 a day two weeks after listing |
+| 2027-01-15 | 50 MCP tool calls a day (`mcp_calls` without `initialize`) | under 10 a day two weeks after listing |
 | 2027-01-31 | First paying advertiser; 5 to 10 MCP server owners asked whether they'd serve labeled ads (owner's yes to ask) | 0 paid after 20 contacts; fewer than 2 owners interested means drop the network |
 | 2027-03-31 | Only if the demand test passed: publisher kit built, 10 outside publishers, first payouts | fewer than 3 join after 30 asked |
 | 2027-06-30 | $1,000 a month revenue | below that: keep Overtad as a low-cost showcase |

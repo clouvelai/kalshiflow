@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .events import RELEASES
+from .mcp import TOOL_NAMES
 
 
 def _now() -> float:
@@ -85,6 +86,13 @@ def path_group(path: str) -> str:
     return path
 
 
+def endpoint_group(endpoint: str) -> str:
+    """MCP callers choose the tool name they send, so names we don't offer are counted together, never shown."""
+    if endpoint.startswith("mcp:") and endpoint[4:] not in TOOL_NAMES | {"initialize"}:
+        return "mcp:unknown_tool"
+    return endpoint
+
+
 class Store:
     def __init__(self, data_dir: str = "") -> None:
         self.bookings: dict[str, dict] = {}
@@ -143,7 +151,7 @@ class Store:
         if agent_class(user_agent) == "self":
             return
         self._record({
-            "type": "request", "ts": _now(), "endpoint": endpoint,
+            "type": "request", "ts": _now(), "endpoint": endpoint_group(endpoint),
             "key": _hash_key(api_key), "agent": agent_class(user_agent),
         })
 
@@ -291,6 +299,7 @@ class Store:
             "activations": 0, "revenue_usd": 0.0, "page_views": 0, "views_by_agent": Counter(),
             "views_by_path": Counter(), "clicks_by_agent": Counter(), "impressions_by_agent": Counter(),
             "failed": Counter(), "not_found": Counter(), "mcp_requests": 0, "quotes_by_channel": Counter(),
+            "mcp_calls": Counter(),
         })
         for e in self.events:
             r = rows[_day(e["ts"])]
@@ -299,8 +308,10 @@ class Store:
                 r["requests"] += 1
                 r["keys"].add(e["key"])
                 r["agents"][e["agent"]] += 1
-                if str(e.get("endpoint", "")).startswith("mcp"):
+                endpoint = endpoint_group(str(e.get("endpoint", "")))
+                if endpoint.startswith("mcp"):
                     r["mcp_requests"] += 1
+                    r["mcp_calls"][endpoint.removeprefix("mcp:")] += 1
             elif t == "impression":
                 if e.get("duplicate"):
                     r["duplicates"] += 1
@@ -351,6 +362,8 @@ class Store:
                 "browser_clicks": r["clicks_by_agent"].get("browser", 0),
                 "impressions_by_agent": dict(r["impressions_by_agent"]),
                 "mcp_requests": r["mcp_requests"],
+                # Which tools were called; "initialize" is a client connecting, which directory checks do too.
+                "mcp_calls": dict(r["mcp_calls"].most_common(15)),
                 "quotes_by_channel": dict(r["quotes_by_channel"]),
                 "incomplete_attempts": dict(r["failed"].most_common(10)),
                 "not_found": dict(r["not_found"].most_common(15)),
