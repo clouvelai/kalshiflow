@@ -3,6 +3,22 @@
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
 
+
+## 2026-12-25 (evening): Latest BLS figures in every answer (v0.6.0)
+- Finding behind it: the calendar alone gives an agent one fact per question and little reason to come back.
+  The St. Louis Fed now runs an official FRED MCP server (800,000+ series, sign-in required), so Overtad
+  can't win on breadth. It can win on the most common question answered in one call with no setup:
+  "when is the next CPI, and what did the last one say?"
+- Change: `get_upcoming_events` with `release` (cpi, empsit, jolts, ppi) now adds what the last report showed
+  to `answer`, plus a `latest` object. New MCP tool `get_latest_economic_data` and `GET /api/v1/latest`
+  (headline and core CPI, unemployment and payrolls, job openings, PPI; reference month, summary, source,
+  next date; one labeled ad kept separate). Release pages show a "Last report" line. Figures come from the
+  BLS Public Data API v1 (no key, 25 requests a day), one request at most every 6 hours, last good copy kept
+  in `/data/latest-bls.json`; `/health` shows `latest_figures`. GDP and PCE need a BEA key.
+- Target: repeat tool calls (`mcp_calls` for both data tools, and the same key calling again); release-page
+  views.
+- Result: judge on the next daily runs. If `latest_figures.last_error` shows BLS refusing Railway, fix first.
+
 ## 2026-12-25: Ask for one report, and count which MCP tools get called (v0.5.2)
 - Change: `get_upcoming_events` over MCP and `/api/v1/events` over HTTP accept `release` (cpi, empsit, fomc, gdp,
   jolts, pio, ppi). They then return only that release, plus a top-level `answer`: the same sentence its

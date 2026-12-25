@@ -16,10 +16,12 @@ GOOD = {
 }
 
 
-def make(tmp_path=None, rpc=None, **kw):
+def make(tmp_path=None, rpc=None, figures=None, **kw):
+    from placard.latest import Latest
     settings = Settings(admin_token=ADMIN, base_url="https://placard.test", **kw)
     store = Store(str(tmp_path) if tmp_path else "")
-    return TestClient(create_app(settings, store, rpc=rpc)), store
+    figures = figures if figures is not None else Latest(fetch=None)  # no network in tests
+    return TestClient(create_app(settings, store, rpc=rpc, figures=figures)), store
 
 
 def auth():

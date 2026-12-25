@@ -44,6 +44,7 @@ class Tools:
     do_booking: Callable[[str, str], tuple[int, dict]]
     do_pay: Callable[[str, str, str], Awaitable[tuple[int, dict]]]
     record_request: Callable[[str, str, str], None]
+    latest_body: Callable[..., tuple[int, dict]] | None = None
 
 
 _CREATIVE_SCHEMA = {
@@ -64,14 +65,28 @@ TOOL_DEFS: list[dict] = [
         "description": "Upcoming US economic releases (jobs report, JOLTS, CPI, PPI, PCE, GDP) and FOMC "
                        "meetings, with dates, Eastern times and official government sources. To answer a "
                        "question like \"when is the next CPI report?\", pass release and read `answer`, one "
-                       "sentence that is right at the time of the call. Free. A labeled ad may ride along in "
-                       "a separate block.",
+                       "sentence that is right at the time of the call; for CPI, jobs, JOLTS and PPI it also "
+                       "says what the last report showed. Free. A labeled ad may ride along in a separate block.",
         "inputSchema": {"type": "object", "properties": {
             "kind": {"type": "string", "enum": KINDS, "description": "Filter by kind of event."},
             "release": {"type": "string", "enum": list(RELEASES),
                         "description": "Only this release, plus a one-sentence `answer` naming its next date: "
                                        + ", ".join(f"{c} = {n}" for c, n in RELEASES.items()) + "."},
             "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}}},
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "get_latest_economic_data",
+        "title": "Latest US CPI, jobs, JOLTS and PPI figures",
+        "description": "What the most recent CPI, jobs report, JOLTS and PPI releases said, from the U.S. Bureau "
+                       "of Labor Statistics: inflation month over month and year over year (headline and core), "
+                       "the unemployment rate and payroll change, job openings, and producer prices. Each comes "
+                       "with its reference month, a one-sentence summary, its source, and when the next release "
+                       "is due. Free, no key.",
+        "inputSchema": {"type": "object", "properties": {
+            "release": {"type": "string", "enum": ["cpi", "empsit", "jolts", "ppi"],
+                        "description": "cpi = consumer prices, empsit = jobs report, jolts = job openings, "
+                                       "ppi = producer prices. Leave out for all four."}}},
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     },
     {
@@ -198,6 +213,14 @@ async def call_tool(tools: Tools, name: str, args: dict, key: str, ua: str) -> d
         except (TypeError, ValueError):
             return _tool_result({"error": "limit must be a whole number"}, True)
         return _tool_result(tools.events_body(kind, limit, key, ua, "mcp", release))
+    if name == "get_latest_economic_data":
+        if tools.latest_body is None:
+            return _tool_result({"error": "not available"}, True)
+        release = args.get("release") or None
+        if release is not None and not isinstance(release, str):
+            return _tool_result({"error": "release must be a string"}, True)
+        status, out = tools.latest_body(release, key, ua, "mcp")
+        return _tool_result(out, status >= 400)
     if name == "get_ad_rate_card":
         return _tool_result(tools.rate_card())
     if name == "quote_ad":

@@ -16,12 +16,12 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from . import ads, events, mcp, pages, payments, rfh_site
+from . import ads, events, latest, mcp, pages, payments, rfh_site
 from .config import Settings, load_settings
 from .store import Store
 
 API = "/api/v1"
-VERSION = "0.5.2"  # bump on each release; /health reports it with the deployed commit
+VERSION = "0.6.0"  # bump on each release; /health reports it with the deployed commit
 
 
 def _key(request: Request) -> str:
@@ -82,10 +82,11 @@ def _cached(resp: Response, seconds: int = 300) -> Response:
 
 
 def create_app(settings: Settings | None = None, store: Store | None = None,
-               rpc: payments.RpcCall | None = None) -> Starlette:
+               rpc: payments.RpcCall | None = None, figures: "latest.Latest | None" = None) -> Starlette:
     settings = settings or load_settings()
     store = store or Store(settings.data_dir)
     rpc = rpc or payments.http_rpc(settings.base_rpc_url)
+    figures = figures if figures is not None else latest.Latest(settings.data_dir)
     house = ads.house_ads(settings.site_name, settings.base_url, settings.price_multiplier)
     house_by_id = {h["id"]: h for h in house}
     rfh_provider = rfh_site.build_provider(settings)
@@ -123,7 +124,12 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         items = events.upcoming(now.date(), limit, kind, release)
         answer = {}
         if release:
-            answer = {"answer": pages.release_answer(release, events.release_dates(release, now.date()), now)[0]}
+            text = pages.release_answer(release, events.release_dates(release, now.date()), now)[0]
+            last = figures.get(release)
+            if last:
+                text += " " + last["summary"]
+                answer["latest"] = last
+            answer["answer"] = text
         return {
             **answer,
             "data": [e.to_dict() for e in items],
@@ -249,7 +255,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         if not dates:
             return HTMLResponse("<h1>Not found</h1>", status_code=404)
         return _cached(HTMLResponse(pages.release_page(settings, code, dates, now,
-                                                       pick_ad("site-card", request, "release-page"))))
+                                                       pick_ad("site-card", request, "release-page"),
+                                                       figures.get(code))))
 
     async def robots(request: Request) -> Response:
         return _cached(PlainTextResponse(pages.robots_txt(settings)))
@@ -281,7 +288,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     async def health(request: Request) -> Response:
         return JSONResponse({"status": "healthy", "service": "placard", "version": VERSION,
                              "commit": os.environ.get("RAILWAY_GIT_COMMIT_SHA", "")[:7] or None,
-                             "payments_enabled": settings.payments_enabled})
+                             "payments_enabled": settings.payments_enabled,
+                             "latest_figures": figures.status()})
 
     # -- agent feeds ---------------------------------------------------------------------------
     async def feed_events(request: Request) -> Response:
@@ -369,6 +377,30 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     async def mcp_endpoint(request: Request) -> Response:
         return await mcp.handle_http(request, mcp_tools)
 
+    def latest_body(release: str | None, key: str = "anonymous", ua: str = "",
+                    endpoint: str = "latest") -> tuple[int, dict]:
+        if release and release not in latest.SOURCES:
+            return 400, {"error": f"release must be one of {sorted(latest.SOURCES)}",
+                         "note": "GDP and PCE figures are not available yet; FOMC has no figures."}
+        data = figures.get(release) if release else figures.get()
+        nxt = {}
+        now = _now_et()
+        for code in ([release] if release else sorted(latest.SOURCES)):
+            nxt[code] = pages.release_answer(code, events.release_dates(code, now.date()), now)[0]
+        return 200, {"data": data if release is None else ({release: data} if data else {}),
+                     "next": nxt,
+                     "sponsored": serve_ad("sponsored-result", key, ua, endpoint),
+                     "meta": {"source": "U.S. Bureau of Labor Statistics Public Data API (public domain)",
+                              "covers": sorted(latest.SOURCES),
+                              "updated": figures.status()["fetched_at"],
+                              "note": "Figures refresh a few times a day. Empty data means the source has "
+                                      "not answered yet; try again later."}}
+
+    async def latest_endpoint(request: Request) -> Response:
+        store.record_request("latest", _key(request), _ua(request))
+        status, out = latest_body(request.query_params.get("release") or None, _key(request), _ua(request))
+        return JSONResponse(out, status_code=status)
+
     async def mcp_registry_auth(request: Request) -> Response:
         if not settings.mcp_registry_auth:
             return PlainTextResponse("not found", status_code=404)
@@ -418,7 +450,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
 
     mcp_tools = mcp.Tools(settings=settings, version=VERSION, events_body=events_body,
                           rate_card=lambda: pages.rate_card(settings), do_quote=do_quote, do_book=do_book,
-                          do_booking=do_booking, do_pay=do_pay, record_request=store.record_request)
+                          do_booking=do_booking, do_pay=do_pay, record_request=store.record_request,
+                          latest_body=latest_body)
 
     async def stats(request: Request) -> Response:
         return JSONResponse(store.public_stats())
@@ -471,6 +504,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         Route("/.well-known/agent-ads.json", rate_card),
         Route("/openapi.json", openapi),
         Route(f"{API}/events", feed_events),
+        Route(f"{API}/latest", latest_endpoint),
         Route(f"{API}/tools", tools_directory),
         Route(f"{API}/placements", placements),
         Route(f"{API}/quote", quote, methods=["POST"]),

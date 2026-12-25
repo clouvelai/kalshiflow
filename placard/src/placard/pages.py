@@ -404,7 +404,8 @@ def release_answer(code: str, dates: list[Event], now_et: datetime) -> tuple[str
     return f"{lead}The next {name} is scheduled for {when}. {_covers(nxt)}", nxt
 
 
-def release_page(settings: Settings, code: str, dates: list[Event], now_et: datetime, card: dict | None) -> str:
+def release_page(settings: Settings, code: str, dates: list[Event], now_et: datetime, card: dict | None,
+                 last: dict | None = None) -> str:
     name = RELEASES[code]
     question = f"When is the next {name}?"
     answer, nxt = release_answer(code, dates, now_et)
@@ -415,6 +416,7 @@ def release_page(settings: Settings, code: str, dates: list[Event], now_et: date
     count = f"{len(dates)} dates" if len(dates) > 1 else "1 date"
     body = f"""<article><div class="hero"><h1>{escape(question)}</h1>
 <p id="answer">{escape(answer)}</p></div>
+{f'<p id="latest"><b>Last report:</b> {escape(last["summary"])} <a href="{escape(last["source"])}">BLS</a></p>' if last else ''}
 <p>{escape(e.explainer)}</p>
 <p><b>Official source:</b> <a href="{escape(e.source)}">{escape(e.agency)}</a>. Dates last checked against it on {_day(CALENDAR_CHECKED, False)}.{tentative}</p>
 {_ad_card(card)}
@@ -491,6 +493,7 @@ def llms_txt(settings: Settings, items: list[Event]) -> str:
 
 ## Feeds
 - [Events]({b}/api/v1/events): upcoming US economic releases (jobs report, JOLTS, CPI, PPI, PCE, GDP) and FOMC meetings, from US government schedules. Params: limit (1-50), kind ({", ".join(KINDS)}), release ({", ".join(RELEASES)}).
+- [Latest figures]({b}/api/v1/latest): what the last CPI, jobs, JOLTS and PPI reports showed, from BLS, each with a one-sentence summary and the next release date. Param: release (cpi, empsit, jolts, ppi).
 - [Calendar subscription]({b}/calendar.ics): the same events as an iCalendar feed (add to any calendar app). Filter with ?kind=.
 - [Tools directory]({b}/api/v1/tools): tools agents can call, with any paid listing marked.
 
@@ -500,7 +503,7 @@ Each page answers the question in one sentence, then lists every published date 
 
 ## MCP
 - Remote MCP server (streamable HTTP, no sign-up): {b}/mcp
-- Tools: get_upcoming_events (pass release to ask when one report is next), get_ad_rate_card, quote_ad, book_ad (with dry_run), get_booking, submit_payment.
+- Tools: get_upcoming_events (pass release to ask when one report is next), get_latest_economic_data (what the last CPI, jobs, JOLTS and PPI reports showed), get_ad_rate_card, quote_ad, book_ad (with dry_run), get_booking, submit_payment.
 - Manifest: {b}/.well-known/mcp.json
 
 ## How ads appear
@@ -659,6 +662,12 @@ def openapi(settings: Settings) -> dict:
                     {"name": "X-Agent-Key", "in": "header", "required": False, "schema": {"type": "string"},
                      "description": "Any stable name for your agent; used only to count distinct agents."}],
                 "responses": {"200": ok("Events, with any ad kept separate", ref("EventsResponse")), "400": err}}},
+            "/api/v1/latest": {"get": {
+                "operationId": "getLatestEconomicData",
+                "summary": "What the last CPI, jobs, JOLTS and PPI reports showed, from BLS, with the next date",
+                "parameters": [{"name": "release", "in": "query",
+                                "schema": {"type": "string", "enum": ["cpi", "empsit", "jolts", "ppi"]}}],
+                "responses": {"200": ok("Latest figures, with any ad kept separate"), "400": err}}},
             "/api/v1/tools": {"get": {"operationId": "getToolsDirectory",
                                       "summary": "Tools directory with any paid listing marked",
                                       "responses": {"200": ok("Tools")}}},

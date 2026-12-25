@@ -30,8 +30,8 @@ def test_mcp_initialize_and_list_tools():
     n = c.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"})
     assert n.status_code == 202 and n.content == b""
     names = {t["name"] for t in rpc_call(c, "tools/list").json()["result"]["tools"]}
-    assert names == {"get_upcoming_events", "get_ad_rate_card", "quote_ad", "book_ad", "get_booking",
-                     "submit_payment"}
+    assert names == {"get_upcoming_events", "get_latest_economic_data", "get_ad_rate_card", "quote_ad",
+                     "book_ad", "get_booking", "submit_payment"}
     assert rpc_call(c, "ping").json()["result"] == {}
 
 
