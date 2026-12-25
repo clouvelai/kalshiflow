@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
+
+## 2026-12-25: Listed in the official MCP Registry as com.overtad/overtad
+- Change: published with the owner's yes (Dec 25 16:41 UTC). Domain proved by the public record at
+  `/.well-known/mcp-registry-auth` (Railway variable `PLACARD_MCP_REGISTRY_AUTH`); version 0.5.1, remote
+  `https://overtad.com/mcp`. The signing key lived only in that session and is gone; to update the listing,
+  make a new Ed25519 key, set the new public record in the variable, redeploy, then sign in and publish.
+- Target: `mcp_requests` above 0 within days; 50 a day by Jan 15 (plan milestone).
+- Result: judge on the next daily runs.
+
 ## 2026-12-24: One answer page per economic release (v0.5.1)
 - Change: `/releases/<code>` for cpi, empsit, fomc, gdp, jolts, pio and ppi answers "When is the next X?" in
   one sentence, then lists every published date with its official source. The answer runs on New York time
