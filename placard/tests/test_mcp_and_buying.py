@@ -198,3 +198,12 @@ def test_advertise_form_quote_preview_book_and_pay():
     x = c.post("/advertise", data={**form, "advertiser": "<b>x</b>", "action": "quote"})
     assert "<b>x</b>" not in x.text and "&lt;b&gt;x&lt;/b&gt;" in x.text
     assert store.public_daily(1)[0]["quotes_by_channel"] == {"web": 2}
+
+
+def test_mcp_registry_auth_file():
+    c, _ = make()
+    assert c.get("/.well-known/mcp-registry-auth").status_code == 404
+    c2, _ = make(mcp_registry_auth="v=MCPv1; k=ed25519; p=abc=")
+    r = c2.get("/.well-known/mcp-registry-auth", follow_redirects=False)
+    assert r.status_code == 200 and r.text.strip() == "v=MCPv1; k=ed25519; p=abc="
+    assert r.headers["content-type"].startswith("text/plain")

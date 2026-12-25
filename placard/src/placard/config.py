@@ -48,6 +48,10 @@ class Settings:
     # key each boot (sandbox receipts then stop verifying after a restart).
     rfh_key_seed: str = field(default_factory=lambda: _env("PLACARD_RFH_KEY_SEED", ""))
 
+    # Public proof record for the official MCP Registry's domain check ("v=MCPv1; k=ed25519; p=..."),
+    # served at /.well-known/mcp-registry-auth. Only the public key; the private key never reaches the server.
+    mcp_registry_auth: str = field(default_factory=lambda: _env("PLACARD_MCP_REGISTRY_AUTH", ""))
+
     @property
     def payments_enabled(self) -> bool:
         return bool(self.x402_pay_to or self.invoice_email)

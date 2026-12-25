@@ -356,6 +356,11 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     async def mcp_endpoint(request: Request) -> Response:
         return await mcp.handle_http(request, mcp_tools)
 
+    async def mcp_registry_auth(request: Request) -> Response:
+        if not settings.mcp_registry_auth:
+            return PlainTextResponse("not found", status_code=404)
+        return PlainTextResponse(settings.mcp_registry_auth + "\n")
+
     async def mcp_manifest(request: Request) -> Response:
         return JSONResponse(mcp.manifest(settings, VERSION))
 
@@ -467,6 +472,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         Route("/r/{ad_id}", click),
         Route("/mcp", mcp_endpoint, methods=["GET", "POST", "DELETE"]),
         Route("/.well-known/mcp.json", mcp_manifest),
+        Route("/.well-known/mcp-registry-auth", mcp_registry_auth),
         Route("/.well-known/mcp/server.json", mcp_manifest),
         Route("/advertise", advertise_page),
         Route("/advertise", advertise_submit, methods=["POST"]),
