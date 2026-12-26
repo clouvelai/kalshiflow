@@ -28,6 +28,13 @@ from .events import KINDS, RELEASES
 SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 LATEST = SUPPORTED_VERSIONS[0]
 
+# One reverse-DNS name everywhere: registry listing, server card and serverInfo. The server card spec asks
+# that a card not contradict what a client sees once connected.
+SERVER_NAME = "com.overtad/overtad"
+CARD_PATH = "/mcp/server-card"  # <streamable HTTP URL>/server-card, the location MCP reserves for it
+CARD_MEDIA_TYPE = "application/mcp-server-card+json"
+CATALOG_MEDIA_TYPE = "application/ai-catalog+json"
+
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32700, -32600, -32601, -32602
 
 
@@ -162,7 +169,7 @@ def instructions(settings) -> str:
 def manifest(settings, version: str) -> dict:
     """Discovery document for MCP clients and registries."""
     return {
-        "name": "com.overtad/overtad",
+        "name": SERVER_NAME,
         "title": settings.site_name,
         "description": "US economic release calendar for agents, with labeled ad space you can buy by tool call.",
         "version": version,
@@ -170,6 +177,33 @@ def manifest(settings, version: str) -> dict:
         "remotes": [{"type": "streamable-http", "url": f"{settings.base_url}/mcp"}],
         "tools": [{"name": t["name"], "description": t["description"]} for t in TOOL_DEFS],
         "ads_policy": f"{settings.base_url}/llms.txt",
+    }
+
+
+def server_card(settings, version: str) -> dict:
+    """MCP Server Card (SEP-2127): who this server is and how to connect. Tools are left out, as the spec asks."""
+    return {
+        "$schema": "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+        "name": SERVER_NAME,
+        "version": version,
+        "title": settings.site_name,
+        "description": "US economic release dates and latest BLS figures for agents. Free, with labeled ads.",
+        "websiteUrl": settings.base_url,
+        "remotes": [{"type": "streamable-http", "url": f"{settings.base_url}/mcp",
+                     "supportedProtocolVersions": list(SUPPORTED_VERSIONS)}],
+    }
+
+
+def ai_catalog(settings) -> dict:
+    """AI Catalog for the domain: one entry, pointing at the server card.
+
+    Follows the AI Catalog v0.9 release candidate (repository commit 579333f, Dec 10, 2026). It requires
+    specVersion "0.9" until v1.0 is final, and identifiers of the form urn:air:{publisher}:{name}[:{kind}].
+    """
+    return {
+        "specVersion": "0.9",
+        "entries": [{"identifier": "urn:air:overtad.com:overtad:mcp", "type": CARD_MEDIA_TYPE,
+                     "url": f"{settings.base_url}{CARD_PATH}"}],
     }
 
 
@@ -256,7 +290,7 @@ async def handle_message(tools: Tools, msg: Any, key: str, ua: str) -> dict | No
         return _result(mid, {
             "protocolVersion": version,
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "overtad", "title": tools.settings.site_name, "version": tools.version,
+            "serverInfo": {"name": SERVER_NAME, "title": tools.settings.site_name, "version": tools.version,
                            "websiteUrl": tools.settings.base_url},
             "instructions": instructions(tools.settings),
         })

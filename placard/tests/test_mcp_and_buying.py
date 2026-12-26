@@ -143,6 +143,44 @@ def test_mcp_manifest_and_openapi_are_complete():
         assert name in spec["components"]["schemas"]
 
 
+def test_ai_catalog_leads_to_a_server_card_that_matches_the_live_server():
+    c, _ = make()
+    cat = c.get("/.well-known/ai-catalog.json")
+    assert cat.status_code == 200 and cat.headers["content-type"] == "application/ai-catalog+json"
+    doc = cat.json()
+    assert doc["specVersion"] == "0.9" and len(doc["entries"]) == 1
+    entry = doc["entries"][0]
+    assert entry == {"identifier": "urn:air:overtad.com:overtad:mcp", "type": "application/mcp-server-card+json",
+                     "url": "https://placard.test/mcp/server-card"}
+
+    r = c.get(entry["url"].removeprefix("https://placard.test"), headers={"Accept": entry["type"]})
+    assert r.status_code == 200 and r.headers["content-type"] == entry["type"]
+    assert r.headers["cache-control"] == "public, max-age=3600"
+    assert r.headers["access-control-allow-origin"] == "*"
+    assert r.headers["access-control-expose-headers"] == "ETag"
+    card = r.json()
+    assert card["$schema"] == "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json"
+    assert 1 <= len(card["description"]) <= 100 and "labeled ads" in card["description"]
+    assert "tools" not in card and "kalshi" not in r.text.lower()
+    assert c.get("/.well-known/mcp/server-card.json").json() == card
+    assert "/mcp/server-card" in c.get("/llms.txt").text
+
+    # An unchanged card is not sent again.
+    again = c.get("/mcp/server-card", headers={"If-None-Match": r.headers["etag"]})
+    assert again.status_code == 304 and again.text == ""
+    assert c.get("/mcp/server-card", headers={"If-None-Match": '"old"'}).status_code == 200
+
+    # What the card says is what a client gets once connected.
+    remote, = card["remotes"]
+    assert remote["type"] == "streamable-http" and remote["url"] == "https://placard.test/mcp"
+    assert remote["supportedProtocolVersions"]
+    for version in remote["supportedProtocolVersions"]:
+        res = rpc_call(c, "initialize", {"protocolVersion": version}).json()["result"]
+        assert res["protocolVersion"] == version
+        assert {k: res["serverInfo"][k] for k in ("name", "title", "version", "websiteUrl")} == \
+            {k: card[k] for k in ("name", "title", "version", "websiteUrl")}
+
+
 def test_new_release_kinds_from_official_schedules():
     assert set(events.KINDS) == {"employment", "fomc", "growth", "inflation"}
     by_id = {e.id: e for e in events.CALENDAR}

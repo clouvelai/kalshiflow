@@ -4,6 +4,24 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
 
 
 
+## 2026-12-26: Server card and AI Catalog, so MCP clients and directories find the server (v0.6.1)
+- Why: clients and directories asked for these two addresses about 11 times on Dec 26 and got 404.
+- Change: an MCP Server Card at `/mcp/server-card`, the location MCP reserves for it, and at the older
+  `/.well-known/mcp/server-card.json`; an AI Catalog at `/.well-known/ai-catalog.json` with one entry that points
+  to the card. Both carry open CORS headers, a one-hour cache and an `ETag`. `llms.txt` links them. The card lists
+  no tools, as the spec asks.
+- Checked against the official sources: the MCP server card repository (commit 28db12c, Nov 19, 2026) and the AI
+  Catalog specification (commit 579333f, Dec 10, 2026, v0.9 release candidate for v1.0). Three things differ from
+  the daily run's spec. `specVersion` is "0.9", which the release candidate requires until v1.0 is final; change
+  it then (the MCP repository's examples already show "1.0"). The identifier is `urn:air:overtad.com:overtad:mcp`,
+  because the kind now comes last. `serverInfo.name` in `initialize` is now `com.overtad/overtad` (it was
+  `overtad`), because a card should not contradict the live server.
+- Known: the `$schema` address the spec makes mandatory returns 404 at static.modelcontextprotocol.io, because the
+  schema isn't published there yet. The card validates against the schema file in the official repository.
+- Target: MCP tool calls a day without `initialize`. Baseline: 12 on Dec 25; 19 so far on Dec 26, before this change (one call to an unknown tool left out).
+- Expected: the two addresses leave `not_found`, and more clients can connect from the domain name alone.
+- Result: judge on the next daily run (first full day Dec 27).
+
 ## 2026-12-25 (evening): Latest BLS figures in every answer (v0.6.0)
 - Finding behind it: the calendar alone gives an agent one fact per question and little reason to come back.
   The St. Louis Fed now runs an official FRED MCP server (800,000+ series, sign-in required), so Overtad
@@ -18,6 +36,7 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
 - Target: repeat tool calls (`mcp_calls` for both data tools, and the same key calling again); release-page
   views.
 - Result: judge on the next daily runs. If `latest_figures.last_error` shows BLS refusing Railway, fix first.
+- Dec 26 (partial, 19:20 UTC): keep. 3 calls to `get_latest_economic_data`; repeat use not shown.
 
 ## 2026-12-25: Ask for one report, and count which MCP tools get called (v0.5.2)
 - Change: `get_upcoming_events` over MCP and `/api/v1/events` over HTTP accept `release` (cpi, empsit, fomc, gdp,
@@ -42,6 +61,7 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
 - Consequence for the Jan 15 milestone (50 MCP calls a day): `mcp_requests` counts checks too, so judge it on
   tool calls in `mcp_calls`, without `initialize`.
 - Result: judge on the next daily run (first full day Dec 26).
+- Dec 26 (partial, 19:20 UTC): keep. Event calls flat: 6 on Dec 25, 5 so far on Dec 26.
 
 ## 2026-12-25: Listed in the official MCP Registry as com.overtad/overtad
 - Change: published with the owner's yes (Dec 25 16:41 UTC). Domain proved by the public record at

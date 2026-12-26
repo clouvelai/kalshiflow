@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import hmac
+import json
 import os
 import random
 from datetime import datetime, timezone
@@ -21,7 +23,7 @@ from .config import Settings, load_settings
 from .store import Store
 
 API = "/api/v1"
-VERSION = "0.6.0"  # bump on each release; /health reports it with the deployed commit
+VERSION = "0.6.1"  # bump on each release; /health reports it with the deployed commit
 
 
 def _key(request: Request) -> str:
@@ -409,6 +411,24 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     async def mcp_manifest(request: Request) -> Response:
         return JSONResponse(mcp.manifest(settings, VERSION))
 
+    def discovery_doc(request: Request, doc: dict, media_type: str) -> Response:
+        """A public discovery file with the CORS, caching and ETag headers the MCP discovery spec asks for."""
+        body = json.dumps(doc, indent=1).encode()
+        etag = f'"{hashlib.sha256(body).hexdigest()[:16]}"'
+        headers = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET",
+                   "Access-Control-Allow-Headers": "Content-Type, If-None-Match",
+                   "Access-Control-Expose-Headers": "ETag", "Cache-Control": "public, max-age=3600", "ETag": etag}
+        seen = [t.strip().removeprefix("W/") for t in request.headers.get("if-none-match", "").split(",")]
+        if etag in seen or "*" in seen:
+            return Response(status_code=304, headers=headers)
+        return Response(body, media_type=media_type, headers=headers)
+
+    async def mcp_server_card(request: Request) -> Response:
+        return discovery_doc(request, mcp.server_card(settings, VERSION), mcp.CARD_MEDIA_TYPE)
+
+    async def ai_catalog(request: Request) -> Response:
+        return discovery_doc(request, mcp.ai_catalog(settings), mcp.CATALOG_MEDIA_TYPE)
+
     async def advertise_page(request: Request) -> Response:
         return HTMLResponse(pages.advertise_page(settings, ads.PLACEMENTS.values()))
 
@@ -518,6 +538,9 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         Route(f"{API}/admin/bookings/{{booking_id}}/activate", admin_activate, methods=["POST"]),
         Route("/r/{ad_id}", click),
         Route("/mcp", mcp_endpoint, methods=["GET", "POST", "DELETE"]),
+        Route(mcp.CARD_PATH, mcp_server_card),
+        Route("/.well-known/mcp/server-card.json", mcp_server_card),  # older draft path, still requested
+        Route("/.well-known/ai-catalog.json", ai_catalog),
         Route("/.well-known/mcp.json", mcp_manifest),
         Route("/.well-known/mcp-registry-auth", mcp_registry_auth),
         Route("/.well-known/mcp/server.json", mcp_manifest),

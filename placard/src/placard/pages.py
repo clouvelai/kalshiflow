@@ -505,6 +505,7 @@ Each page answers the question in one sentence, then lists every published date 
 - Remote MCP server (streamable HTTP, no sign-up): {b}/mcp
 - Tools: get_upcoming_events (pass release to ask when one report is next), get_latest_economic_data (what the last CPI, jobs, JOLTS and PPI reports showed), get_ad_rate_card, quote_ad, book_ad (with dry_run), get_booking, submit_payment.
 - Manifest: {b}/.well-known/mcp.json
+- Server card: {b}/mcp/server-card (also listed in {b}/.well-known/ai-catalog.json)
 
 ## How ads appear
 - Ads are only ever in the `sponsored` or `supported_by` objects, never in `data`.
