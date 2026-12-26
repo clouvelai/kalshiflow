@@ -20,6 +20,9 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
   schema isn't published there yet. The card validates against the schema file in the official repository.
 - Target: MCP tool calls a day without `initialize`. Baseline: 12 on Dec 25; 19 so far on Dec 26, before this change (one call to an unknown tool left out).
 - Expected: the two addresses leave `not_found`, and more clients can connect from the domain name alone.
+- Live checks on Dec 26: build e28a809. `/health` shows 0.6.1; the catalog, both card addresses and the `llms.txt` line
+  are served with the right content. Media types, `ETag` and a real MCP connection were tested only locally, because
+  this session can't read overtad.com's headers or POST to it.
 - Result: judge on the next daily run (first full day Dec 27).
 
 ## 2026-12-25 (evening): Latest BLS figures in every answer (v0.6.0)
