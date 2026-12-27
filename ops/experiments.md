@@ -14,6 +14,8 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
   Only these near dates were checked again, so `CALENDAR_CHECKED` stays December 24.
 - Target: AI page views. 157 on Dec 25, 117 on Dec 26, 60 so far on Dec 27 (19:20 UTC).
 - Expected: AI crawlers fetch `/this-week` within a few days, and come back as the week changes.
+- Live checks on Dec 27: build d4bfb23. `/health` shows 0.6.2; the page shows the right answer, both weeks and one
+  labeled ad; `/events`, `llms.txt` and the sitemap link it. The structured data was tested only locally.
 - Idea for later: add FOMC minutes dates from the Fed calendar.
 - Result: judge on the next daily runs (first full day Dec 28).
 
