@@ -16,6 +16,9 @@ BLS_CPI_SOURCE = "https://www.bls.gov/schedule/news_release/cpi.htm"
 BLS_PPI_SOURCE = "https://www.bls.gov/schedule/news_release/ppi.htm"
 BLS_JOLTS_SOURCE = "https://www.bls.gov/schedule/news_release/jolts.htm"
 BEA_SCHEDULE_SOURCE = "https://www.bea.gov/news/schedule/next-year"
+# Where readers find what this calendar leaves out (FOMC minutes; retail sales).
+FED_CALENDAR = "https://www.federalreserve.gov/newsevents/calendar.htm"
+CENSUS_CALENDAR = "https://www.census.gov/economic-indicators/calendar-listview.html"
 
 AGENCY = {"fed": "Board of Governors of the Federal Reserve System", "bls": "U.S. Bureau of Labor Statistics",
           "bea": "U.S. Bureau of Economic Analysis"}

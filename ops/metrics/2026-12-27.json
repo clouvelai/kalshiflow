@@ -1,0 +1,58 @@
+{
+  "base": "https://overtad.com",
+  "checks": {
+    "health": {
+      "commit": "e28a809",
+      "status": "healthy",
+      "version": "0.6.1"
+    }
+  },
+  "daily": [
+    {
+      "ai_page_views": 117,
+      "bookings": 0,
+      "clicks": 4,
+      "day": "2026-12-26",
+      "impressions": 338,
+      "mcp_calls": {
+        "get_ad_rate_card": 8,
+        "get_booking": 2,
+        "get_latest_economic_data": 3,
+        "get_upcoming_events": 5,
+        "initialize": 473,
+        "quote_ad": 2,
+        "unknown_tool": 3
+      },
+      "mcp_requests": 496,
+      "page_views": 753,
+      "quotes": 2,
+      "requests": 513,
+      "revenue_usd": 0.0
+    },
+    {
+      "ai_page_views": 60,
+      "bookings": 0,
+      "clicks": 1,
+      "day": "2026-12-27",
+      "impressions": 293,
+      "mcp_calls": {
+        "get_ad_rate_card": 5,
+        "get_latest_economic_data": 1,
+        "get_upcoming_events": 4,
+        "initialize": 387,
+        "unknown_tool": 1
+      },
+      "mcp_requests": 398,
+      "page_views": 569,
+      "partial": true,
+      "quotes": 0,
+      "requests": 414,
+      "revenue_usd": 0.0
+    }
+  ],
+  "failures": [
+    "The daily run did not check structured data or page speed."
+  ],
+  "note": "Numbers as read by the daily run; Dec 27 is partial, at about 19:20 UTC. Health is from before the v0.6.2 deploy.",
+  "taken_at": "2026-12-27"
+}

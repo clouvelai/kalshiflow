@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from html import escape
 from typing import Iterable
@@ -11,8 +11,8 @@ from typing import Iterable
 from .ads import MAX_BODY, MAX_HEADLINE, MIN_BOOKING_USD, PLACEMENTS, UNIT_LABEL, Placement
 from .config import Settings
 from .payments import BASE_CHAIN_ID, USDC_BASE
-from .events import (BEA_SCHEDULE_SOURCE, BLS_SCHEDULE_SOURCE, CALENDAR_CHECKED, FED_SOURCE, KINDS, RELEASES, Event,
-                     is_out, release_code)
+from .events import (BEA_SCHEDULE_SOURCE, BLS_SCHEDULE_SOURCE, CALENDAR_CHECKED, CENSUS_CALENDAR, FED_CALENDAR,
+                     FED_SOURCE, KINDS, RELEASES, Event, is_out, release_code)
 
 NON_AFFILIATION = (
     "{name} is an independent publisher. It is not affiliated with, endorsed by or sponsored by "
@@ -295,7 +295,7 @@ def placements_list(settings: Settings) -> list[Placement]:
 def events_page(settings: Settings, items: list[Event], card: dict | None) -> str:
     body = f"""<div class="hero"><h1>Upcoming US economic releases and FOMC meetings</h1>
 <p>Dates and times from the Federal Reserve, the Bureau of Labor Statistics and the Bureau of Economic Analysis. Times are Eastern. Also available as <a href="/api/v1/events">JSON for agents</a> and a <a href="/feed.json">JSON Feed</a>.</p></div>
-<p class="lead">By release: {_release_links(items)}</p>
+<p class="lead"><a href="/this-week">What comes out this week</a> · By release: {_release_links(items)}</p>
 {_ad_card(card)}
 <table><thead><tr><th>Date</th><th>Event</th><th>Time</th></tr></thead><tbody>{_event_rows(items)}</tbody></table>
 <p class="lead">Sources: <a href="{FED_SOURCE}">Federal Reserve FOMC calendar</a>, <a href="{BLS_SCHEDULE_SOURCE}">BLS release schedule</a>, <a href="{BEA_SCHEDULE_SOURCE}">BEA release schedule</a>.</p>"""
@@ -433,6 +433,85 @@ def release_page(settings: Settings, code: str, dates: list[Event], now_et: date
                   jsonld=[faq, *[event_jsonld(settings, x) for x in dates]])
 
 
+# --- What comes out this week -------------------------------------------------------------------
+
+WEEK_QUESTION = "What US economic data comes out this week?"
+# Said in the answer itself, so nobody reads "none scheduled" as "nothing at all comes out".
+WEEK_NOT_COVERED = "Weekly jobless claims, retail sales, FOMC minutes and other releases are not covered here."
+
+
+def week_start(today: date) -> date:
+    """The Monday of the week a reader means by "this week". On Saturday and Sunday that is the coming one."""
+    monday = today - timedelta(days=today.weekday())
+    return monday + timedelta(days=7) if today.weekday() >= 5 else monday
+
+
+def week_events(items: Iterable[Event], monday: date) -> list[Event]:
+    """Everything dated in the seven days from monday, including a meeting that only partly falls in them."""
+    first, last = monday.isoformat(), (monday + timedelta(days=6)).isoformat()
+    return [e for e in items if (e.start_date or e.date) <= last and e.date >= first]
+
+
+def _week_item(e: Event, year: bool = False) -> str:
+    if e.start_date:
+        return f"the FOMC meeting that runs {_span(e)}, with the policy statement on the last day"
+    when = _day(e.date) if year else _day(e.date).rsplit(",", 1)[0]
+    return f"the {RELEASES[release_code(e)]} for {e.reference_period} on {when}, at {_clock(e.time_et)}"
+
+
+def _none_due(items: Iterable[Event], monday: date) -> str:
+    """The sentences for a week with nothing on the calendar, naming what comes next."""
+    end = (monday + timedelta(days=6)).isoformat()
+    later = next((e for e in items if e.date > end), None)
+    text = ("No CPI, PPI, PCE, GDP, JOLTS or jobs report and no FOMC meeting is on the calendar for the week of "
+            f"{_day(monday.isoformat(), False)}.")
+    if not later:
+        return f"{text} The agencies have not published later dates yet."
+    return f"{text} Next is {_week_item(later, year=True)}."
+
+
+def week_answer(items: list[Event], today: date) -> str:
+    """The plain answer to WEEK_QUESTION, true all week: it says "scheduled", before and after each release."""
+    monday = week_start(today)
+    due = week_events(items, monday)
+    if not due:
+        return f"{_none_due(items, monday)} {WEEK_NOT_COVERED}"
+    names = [_week_item(e) for e in due]
+    return f"Scheduled for the week of {_day(monday.isoformat(), False)}: {'; '.join(names)}. {WEEK_NOT_COVERED}"
+
+
+def this_week_page(settings: Settings, items: list[Event], now_et: datetime, card: dict | None) -> str:
+    """items is the whole calendar, so a release that is already out stays listed until the week ends."""
+    monday = week_start(now_et.date())
+    following = monday + timedelta(days=7)
+    answer = week_answer(items, now_et.date())
+    week = f"Week of {_day(monday.isoformat(), False)}"
+
+    def table(start: date) -> str:
+        due = week_events(items, start)
+        if not due:
+            return f'<p class="lead">{escape(_none_due(items, start))}</p>'
+        return ("<table><thead><tr><th>Date</th><th>Event</th><th>Time</th></tr></thead>"
+                f"<tbody>{_event_rows(due)}</tbody></table>")
+
+    body = f"""<article><div class="hero"><h1>{escape(WEEK_QUESTION)}</h1>
+<p id="answer">{escape(answer)}</p></div>
+<section id="this-week"><h2>{escape(week)}</h2>{table(monday)}</section>
+{_ad_card(card)}
+<section id="next-week"><h2>Week of {escape(_day(following.isoformat(), False))}</h2>{table(following)}
+<p class="lead">Times are Eastern. A meeting is listed on its last day.</p></section>
+<section id="coverage"><h2>What this page covers</h2>
+<p class="lead">CPI, PPI and JOLTS reports, the jobs report, GDP, PCE inflation and FOMC meetings. Weekly jobless claims, retail sales, FOMC minutes and other releases are not covered. For those, see the <a href="{FED_CALENDAR}">Federal Reserve calendar</a>, the <a href="{CENSUS_CALENDAR}">Census Bureau calendar</a> and the Department of Labor's weekly claims report.</p>
+<p class="lead">Sources: <a href="{FED_SOURCE}">Federal Reserve FOMC calendar</a>, <a href="{BLS_SCHEDULE_SOURCE}">BLS release schedule</a>, <a href="{BEA_SCHEDULE_SOURCE}">BEA release schedule</a>. Dates last checked against them on {_day(CALENDAR_CHECKED, False)}.</p></section>
+<p class="lead"><a href="/events">All upcoming events</a> · <a href="/api/v1/events">JSON for agents</a> · <a href="/calendar.ics">Subscribe in your calendar app</a></p></article>"""
+    faq = {"@type": "FAQPage", "@id": f"{settings.base_url}/this-week#faq", "url": f"{settings.base_url}/this-week",
+           "mainEntity": [{"@type": "Question", "name": WEEK_QUESTION,
+                           "acceptedAnswer": {"@type": "Answer", "text": answer}}]}
+    both = week_events(items, monday) + [e for e in week_events(items, following) if e not in week_events(items, monday)]
+    return layout(settings, title=f"{WEEK_QUESTION} {week} | {settings.site_name}", description=answer,
+                  path="/this-week", body=body, jsonld=[faq, *[event_jsonld(settings, e) for e in both]])
+
+
 def robots_txt(settings: Settings) -> str:
     return f"""# AI agents and answer engines are welcome. Ads on this site are always labeled.
 User-agent: *
@@ -445,7 +524,7 @@ Sitemap: {settings.base_url}/sitemap.xml
 
 
 def sitemap_xml(settings: Settings, items: list[Event], lastmod: str) -> str:
-    paths = ["/", "/advertise", "/events", "/llms.txt", "/llms-full.txt", "/.well-known/agent-ads.json", "/rfh",
+    paths = ["/", "/advertise", "/events", "/this-week", "/llms.txt", "/llms-full.txt", "/.well-known/agent-ads.json", "/rfh",
              "/rfh/spec.md"] + [f"/releases/{c}" for c in _release_codes(items)] + [
         f"/events/{e.id}" for e in items]
     urls = "".join(f"<url><loc>{escape(settings.base_url + p)}</loc><lastmod>{lastmod}</lastmod></url>"
@@ -500,6 +579,7 @@ def llms_txt(settings: Settings, items: list[Event]) -> str:
 ## Release dates
 Each page answers the question in one sentence, then lists every published date with its official source.
 {releases}
+- [What US economic data comes out this week?]({b}/this-week): the same releases for this week and next. On a weekend it shows the coming week.
 
 ## MCP
 - Remote MCP server (streamable HTTP, no sign-up): {b}/mcp

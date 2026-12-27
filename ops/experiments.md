@@ -2,7 +2,20 @@
 
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
-
+## 2026-12-27: A page for "What US economic data comes out this week?" (v0.6.2)
+- Change: new page `/this-week`. It answers in one short paragraph, then lists this week and next, with FAQPage and
+  Event markup and one labeled ad. On Saturday and Sunday "this week" means the coming one. A release stays listed
+  until its week ends. Linked from `/events`, `llms.txt` and the sitemap, and counted in the page views.
+- Differs from the daily run's spec: the answer itself says what isn't covered, and names FOMC minutes as well as
+  weekly jobless claims and retail sales. The Fed releases the December minutes on Wednesday, December 30, so a bare
+  "nothing is due this week" would have misled readers. The page links the Fed and Census calendars for the rest.
+- Dates checked on Dec 27: BLS (JOLTS January 5, jobs report January 8, CPI January 13, PPI January 14), BEA (nothing
+  from December 28 to 31; GDP and PCE January 28) and the Fed (next meeting January 26 to 27). All match the calendar.
+  Only these near dates were checked again, so `CALENDAR_CHECKED` stays December 24.
+- Target: AI page views. 157 on Dec 25, 117 on Dec 26, 60 so far on Dec 27 (19:20 UTC).
+- Expected: AI crawlers fetch `/this-week` within a few days, and come back as the week changes.
+- Idea for later: add FOMC minutes dates from the Fed calendar.
+- Result: judge on the next daily runs (first full day Dec 28).
 
 ## 2026-12-26: Server card and AI Catalog, so MCP clients and directories find the server (v0.6.1)
 - Why: clients and directories asked for these two addresses about 11 times on Dec 26 and got 404.
@@ -24,6 +37,8 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
   are served with the right content. Media types, `ETag` and a real MCP connection were tested only locally, because
   this session can't read overtad.com's headers or POST to it.
 - Result: judge on the next daily run (first full day Dec 27).
+- Dec 27 (partial, 19:20 UTC): keep. No lift yet: 11 tool calls so far, against 23 on all of Dec 26 (`initialize` left out).
+  The card and catalog addresses got 7 requests on Dec 27.
 
 ## 2026-12-25 (evening): Latest BLS figures in every answer (v0.6.0)
 - Finding behind it: the calendar alone gives an agent one fact per question and little reason to come back.
