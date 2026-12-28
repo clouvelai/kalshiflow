@@ -21,6 +21,8 @@ uv run pytest
 | `/` | Human site with live totals and one labeled site ad |
 | `/events`, `/events/{id}` | Server-rendered event pages with schema.org `Event` data |
 | `/releases/{code}` | "When is the next X?" answered in one sentence, then every date (cpi, empsit, fomc, gdp, jolts, pio, ppi) |
+| `/this-week` | "What US economic data comes out this week?", then this week and next |
+| `/fomc-minutes` | "When do the next FOMC minutes come out?", then every later release, marked scheduled or expected |
 | `/llms.txt`, `/llms-full.txt` | Guide for agents; the full version adds every upcoming event |
 | `/robots.txt`, `/sitemap.xml` | Crawl rules (AI crawlers welcome) and every public page |
 | `/feed.json` | JSON Feed of upcoming events |

@@ -7,7 +7,7 @@ No exchange data is used. Refresh this list from the sources below; never type d
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 FED_SOURCE = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
 BLS_EMPSIT_SOURCE = "https://www.bls.gov/schedule/news_release/empsit.htm"
@@ -16,7 +16,8 @@ BLS_CPI_SOURCE = "https://www.bls.gov/schedule/news_release/cpi.htm"
 BLS_PPI_SOURCE = "https://www.bls.gov/schedule/news_release/ppi.htm"
 BLS_JOLTS_SOURCE = "https://www.bls.gov/schedule/news_release/jolts.htm"
 BEA_SCHEDULE_SOURCE = "https://www.bea.gov/news/schedule/next-year"
-# Where readers find what this calendar leaves out (FOMC minutes; retail sales).
+FED_DECEMBER_SOURCE = "https://www.federalreserve.gov/newsevents/2026-december.htm"
+# Where readers find what this site leaves out (other Federal Reserve releases; retail sales).
 FED_CALENDAR = "https://www.federalreserve.gov/newsevents/calendar.htm"
 CENSUS_CALENDAR = "https://www.census.gov/economic-indicators/calendar-listview.html"
 
@@ -255,3 +256,49 @@ def is_out(e: Event, now_et: datetime) -> bool:
     if e.date != today or not e.time_et:
         return e.date < today
     return now_et.strftime("%H:%M") >= e.time_et
+
+
+# --- FOMC minutes ------------------------------------------------------------------------------
+# Kept out of CALENDAR, and so out of the feed: most of these dates come from a rule, not a schedule.
+
+@dataclass(frozen=True)
+class Minutes:
+    """When the minutes of one FOMC meeting come out."""
+    meeting_start: str
+    meeting_end: str
+    date: str
+    time_et: str | None  # known only once the Federal Reserve lists the release on its monthly calendar
+    source: str
+
+    @property
+    def scheduled(self) -> bool:
+        """True when the Federal Reserve itself lists the date; otherwise it is only expected."""
+        return self.time_et is not None
+
+
+# The Fed's rule, on FED_SOURCE: "The minutes of regularly scheduled meetings are released three weeks after
+# the date of the policy decision." The decision comes on a meeting's last day.
+MINUTES_AFTER = timedelta(days=21)
+
+# Releases the Fed lists on a monthly calendar, by the last day of the meeting: (date, time ET, source).
+# Add one when its month appears there, then update MINUTES_CHECKED.
+MINUTES_SCHEDULED = {"2026-12-09": ("2026-12-30", "14:00", FED_DECEMBER_SOURCE)}
+
+# The day the minutes dates and the rule were last compared with the Federal Reserve's pages.
+MINUTES_CHECKED = "2026-12-28"
+
+
+def _minutes(start: str, end: str) -> Minutes:
+    if end in MINUTES_SCHEDULED:
+        return Minutes(start, end, *MINUTES_SCHEDULED[end])
+    return Minutes(start, end, (date.fromisoformat(end) + MINUTES_AFTER).isoformat(), None, FED_SOURCE)
+
+
+MINUTES: list[Minutes] = [_minutes("2026-12-08", "2026-12-09"),
+                          *[_minutes(e.start_date, e.date) for e in CALENDAR if release_code(e) == "fomc"]]
+
+
+def minutes_ahead(now_et: datetime) -> list[Minutes]:
+    """Minutes still to come. A scheduled release drops off at its time, an expected one after its day."""
+    now = now_et.strftime("%Y-%m-%d %H:%M")
+    return [m for m in MINUTES if f"{m.date} {m.time_et or '24:00'}" > now]

@@ -12,7 +12,8 @@ from .ads import MAX_BODY, MAX_HEADLINE, MIN_BOOKING_USD, PLACEMENTS, UNIT_LABEL
 from .config import Settings
 from .payments import BASE_CHAIN_ID, USDC_BASE
 from .events import (BEA_SCHEDULE_SOURCE, BLS_SCHEDULE_SOURCE, CALENDAR_CHECKED, CENSUS_CALENDAR, FED_CALENDAR,
-                     FED_SOURCE, KINDS, RELEASES, Event, is_out, release_code)
+                     FED_SOURCE, KINDS, MINUTES, MINUTES_CHECKED, RELEASES, Event, Minutes, is_out, minutes_ahead,
+                     release_code)
 
 NON_AFFILIATION = (
     "{name} is an independent publisher. It is not affiliated with, endorsed by or sponsored by "
@@ -295,7 +296,7 @@ def placements_list(settings: Settings) -> list[Placement]:
 def events_page(settings: Settings, items: list[Event], card: dict | None) -> str:
     body = f"""<div class="hero"><h1>Upcoming US economic releases and FOMC meetings</h1>
 <p>Dates and times from the Federal Reserve, the Bureau of Labor Statistics and the Bureau of Economic Analysis. Times are Eastern. Also available as <a href="/api/v1/events">JSON for agents</a> and a <a href="/feed.json">JSON Feed</a>.</p></div>
-<p class="lead"><a href="/this-week">What comes out this week</a> · By release: {_release_links(items)}</p>
+<p class="lead"><a href="/this-week">What comes out this week</a> · <a href="/fomc-minutes">Next FOMC minutes</a> · By release: {_release_links(items)}</p>
 {_ad_card(card)}
 <table><thead><tr><th>Date</th><th>Event</th><th>Time</th></tr></thead><tbody>{_event_rows(items)}</tbody></table>
 <p class="lead">Sources: <a href="{FED_SOURCE}">Federal Reserve FOMC calendar</a>, <a href="{BLS_SCHEDULE_SOURCE}">BLS release schedule</a>, <a href="{BEA_SCHEDULE_SOURCE}">BEA release schedule</a>.</p>"""
@@ -356,8 +357,12 @@ def _day(iso: str, weekday: bool = True) -> str:
 
 
 def _span(e: Event) -> str:
+    return _days(e.start_date or e.date, e.date)
+
+
+def _days(start: str, end: str) -> str:
     """'January 26 to 27, 2027', or both months when a meeting crosses into the next one."""
-    a, b = date.fromisoformat(e.start_date or e.date), date.fromisoformat(e.date)
+    a, b = date.fromisoformat(start), date.fromisoformat(end)
     return f"{a:%B} {a.day} to " + (f"{b.day}" if a.month == b.month else f"{b:%B} {b.day}") + f", {b.year}"
 
 
@@ -437,7 +442,7 @@ def release_page(settings: Settings, code: str, dates: list[Event], now_et: date
 
 WEEK_QUESTION = "What US economic data comes out this week?"
 # Said in the answer itself, so nobody reads "none scheduled" as "nothing at all comes out".
-WEEK_NOT_COVERED = "Weekly jobless claims, retail sales, FOMC minutes and other releases are not covered here."
+WEEK_NOT_COVERED = "Weekly jobless claims, retail sales and other releases are not covered here."
 
 
 def week_start(today: date) -> date:
@@ -450,6 +455,23 @@ def week_events(items: Iterable[Event], monday: date) -> list[Event]:
     """Everything dated in the seven days from monday, including a meeting that only partly falls in them."""
     first, last = monday.isoformat(), (monday + timedelta(days=6)).isoformat()
     return [e for e in items if (e.start_date or e.date) <= last and e.date >= first]
+
+
+def week_minutes(monday: date) -> list[Minutes]:
+    """Minutes dated in the seven days from monday, already out or not."""
+    first, last = monday.isoformat(), (monday + timedelta(days=6)).isoformat()
+    return [m for m in MINUTES if first <= m.date <= last]
+
+
+def _week_minutes_text(monday: date) -> str:
+    """The sentences that lead the week's answer when minutes are due in it, or nothing."""
+    text = ""
+    for m in week_minutes(monday):
+        day = _day(m.date).rsplit(",", 1)[0]
+        text += f"The minutes of the {_days(m.meeting_start, m.meeting_end)} FOMC meeting are "
+        text += (f"scheduled for {day}, at {_clock(m.time_et)}. " if m.scheduled else
+                 f"expected on {day}, three weeks after the meeting, but that day is not confirmed. ")
+    return text
 
 
 def _week_item(e: Event, year: bool = False) -> str:
@@ -467,17 +489,24 @@ def _none_due(items: Iterable[Event], monday: date) -> str:
             f"{_day(monday.isoformat(), False)}.")
     if not later:
         return f"{text} The agencies have not published later dates yet."
-    return f"{text} Next is {_week_item(later, year=True)}."
+    return f"{text} The next of these is {_week_item(later, year=True)}."
 
 
 def week_answer(items: list[Event], today: date) -> str:
     """The plain answer to WEEK_QUESTION, true all week: it says "scheduled", before and after each release."""
     monday = week_start(today)
     due = week_events(items, monday)
+    lead = _week_minutes_text(monday)
     if not due:
-        return f"{_none_due(items, monday)} {WEEK_NOT_COVERED}"
+        return f"{lead}{_none_due(items, monday)} {WEEK_NOT_COVERED}"
     names = [_week_item(e) for e in due]
-    return f"Scheduled for the week of {_day(monday.isoformat(), False)}: {'; '.join(names)}. {WEEK_NOT_COVERED}"
+    return f"{lead}Scheduled for the week of {_day(monday.isoformat(), False)}: {'; '.join(names)}. {WEEK_NOT_COVERED}"
+
+
+def _minutes_row(m: Minutes) -> str:
+    return (f'<tr><td><time datetime="{m.date}">{m.date}</time></td><td><a href="/fomc-minutes">FOMC minutes, '
+            f"{escape(_days(m.meeting_start, m.meeting_end))} meeting</a></td>"
+            f"<td>{m.time_et + ' ET' if m.scheduled else 'Expected, not confirmed'}</td></tr>")
 
 
 def this_week_page(settings: Settings, items: list[Event], now_et: datetime, card: dict | None) -> str:
@@ -489,10 +518,13 @@ def this_week_page(settings: Settings, items: list[Event], now_et: datetime, car
 
     def table(start: date) -> str:
         due = week_events(items, start)
-        if not due:
-            return f'<p class="lead">{escape(_none_due(items, start))}</p>'
+        rows = [(e.date, _event_rows([e])) for e in due] + [(m.date, _minutes_row(m)) for m in week_minutes(start)]
+        none = "" if due else f'<p class="lead">{escape(_none_due(items, start))}</p>'
+        if not rows:
+            return none
+        body = "".join(row for _, row in sorted(rows, key=lambda r: r[0]))
         return ("<table><thead><tr><th>Date</th><th>Event</th><th>Time</th></tr></thead>"
-                f"<tbody>{_event_rows(due)}</tbody></table>")
+                f"<tbody>{body}</tbody></table>{none}")
 
     body = f"""<article><div class="hero"><h1>{escape(WEEK_QUESTION)}</h1>
 <p id="answer">{escape(answer)}</p></div>
@@ -501,8 +533,8 @@ def this_week_page(settings: Settings, items: list[Event], now_et: datetime, car
 <section id="next-week"><h2>Week of {escape(_day(following.isoformat(), False))}</h2>{table(following)}
 <p class="lead">Times are Eastern. A meeting is listed on its last day.</p></section>
 <section id="coverage"><h2>What this page covers</h2>
-<p class="lead">CPI, PPI and JOLTS reports, the jobs report, GDP, PCE inflation and FOMC meetings. Weekly jobless claims, retail sales, FOMC minutes and other releases are not covered. For those, see the <a href="{FED_CALENDAR}">Federal Reserve calendar</a>, the <a href="{CENSUS_CALENDAR}">Census Bureau calendar</a> and the Department of Labor's weekly claims report.</p>
-<p class="lead">Sources: <a href="{FED_SOURCE}">Federal Reserve FOMC calendar</a>, <a href="{BLS_SCHEDULE_SOURCE}">BLS release schedule</a>, <a href="{BEA_SCHEDULE_SOURCE}">BEA release schedule</a>. Dates last checked against them on {_day(CALENDAR_CHECKED, False)}.</p></section>
+<p class="lead">CPI, PPI and JOLTS reports, the jobs report, GDP, PCE inflation, FOMC meetings and <a href="/fomc-minutes">FOMC minutes</a>. Weekly jobless claims, retail sales and other releases are not covered. For those, see the <a href="{FED_CALENDAR}">Federal Reserve calendar</a>, the <a href="{CENSUS_CALENDAR}">Census Bureau calendar</a> and the Department of Labor's weekly claims report.</p>
+<p class="lead">Sources: <a href="{FED_SOURCE}">Federal Reserve FOMC calendar</a>, <a href="{BLS_SCHEDULE_SOURCE}">BLS release schedule</a>, <a href="{BEA_SCHEDULE_SOURCE}">BEA release schedule</a>. Dates last checked against them on {_day(CALENDAR_CHECKED, False)}, and the minutes on {_day(MINUTES_CHECKED, False)}.</p></section>
 <p class="lead"><a href="/events">All upcoming events</a> · <a href="/api/v1/events">JSON for agents</a> · <a href="/calendar.ics">Subscribe in your calendar app</a></p></article>"""
     faq = {"@type": "FAQPage", "@id": f"{settings.base_url}/this-week#faq", "url": f"{settings.base_url}/this-week",
            "mainEntity": [{"@type": "Question", "name": WEEK_QUESTION,
@@ -510,6 +542,59 @@ def this_week_page(settings: Settings, items: list[Event], now_et: datetime, car
     both = week_events(items, monday) + [e for e in week_events(items, following) if e not in week_events(items, monday)]
     return layout(settings, title=f"{WEEK_QUESTION} {week} | {settings.site_name}", description=answer,
                   path="/this-week", body=body, jsonld=[faq, *[event_jsonld(settings, e) for e in both]])
+
+
+# --- FOMC minutes -------------------------------------------------------------------------------
+
+MINUTES_QUESTION = "When do the next FOMC minutes come out?"
+
+
+def minutes_answer(now_et: datetime) -> tuple[str, Minutes | None]:
+    """The plain answer to MINUTES_QUESTION at this moment, and the release it names."""
+    today = now_et.date().isoformat()
+    ahead = minutes_ahead(now_et)
+    lead = "".join(f"The minutes of the {_days(m.meeting_start, m.meeting_end)} meeting were scheduled for today, "
+                   f"{_day(m.date)}, at {_clock(m.time_et)}. "
+                   for m in MINUTES if m.date == today and m not in ahead)
+    if not ahead:
+        return f"{lead}No later FOMC meeting is on our calendar yet.", None
+    m = ahead[0]
+    when = ("today, " if m.date == today else "") + _day(m.date)
+    text = f"{lead}The next FOMC minutes, for the {_days(m.meeting_start, m.meeting_end)} meeting, are "
+    if m.scheduled:
+        return f"{text}scheduled for {when}, at {_clock(m.time_et)}.", m
+    return (f"{text}expected {'' if m.date == today else 'on '}{when}. That is three weeks after the meeting, the "
+            "Federal Reserve's stated timing, and not a confirmed date."), m
+
+
+def fomc_minutes_page(settings: Settings, now_et: datetime, card: dict | None) -> str:
+    answer, nxt = minutes_answer(now_et)
+    ahead = minutes_ahead(now_et)
+    rows = "".join(
+        f"<tr><td>{escape(_days(m.meeting_start, m.meeting_end))}</td>"
+        f'<td><time datetime="{m.date}">{escape(_day(m.date))}</time></td>'
+        f"<td>{_clock(m.time_et) if m.scheduled else 'Not published'}</td>"
+        f"<td>{'Scheduled' if m.scheduled else 'Expected'}</td></tr>" for m in ahead)
+    table = ("<table><thead><tr><th>Meeting</th><th>Minutes</th><th>Time</th><th>Status</th></tr></thead>"
+             f"<tbody>{rows}</tbody></table>") if ahead else '<p class="lead">None yet.</p>'
+    listed = "".join(f'<a href="{escape(src)}">Federal Reserve monthly calendar</a> (scheduled dates), '
+                     for src in dict.fromkeys(m.source for m in MINUTES if m.scheduled))
+    path = "/fomc-minutes"
+    body = f"""<article><div class="hero"><h1>{escape(MINUTES_QUESTION)}</h1>
+<p id="answer">{escape(answer)}</p></div>
+<p>The minutes give a fuller account of a Federal Open Market Committee meeting than the policy statement released on its last day. The Federal Reserve says it releases the minutes of regularly scheduled meetings three weeks after the policy decision.</p>
+<p><b>Official sources:</b> {listed}<a href="{FED_SOURCE}">FOMC meeting calendar</a> (meetings and the three-week rule). Last checked on {_day(MINUTES_CHECKED, False)}.</p>
+{_ad_card(card)}
+<section id="dates"><h2>Upcoming FOMC minutes</h2>
+<p class="lead">"Scheduled" means the Federal Reserve lists the date and time. "Expected" means we counted three weeks from the last day of the meeting, so the actual day can differ. Times are Eastern.</p>
+{table}</section>
+<p class="lead"><a href="/releases/fomc">Next FOMC meeting</a> · <a href="/this-week">What comes out this week</a> · <a href="/events">All upcoming events</a></p></article>"""
+    faq = {"@type": "FAQPage", "@id": f"{settings.base_url}{path}#faq", "url": f"{settings.base_url}{path}",
+           "mainEntity": [{"@type": "Question", "name": MINUTES_QUESTION,
+                           "acceptedAnswer": {"@type": "Answer", "text": answer}}]}
+    title = f"{MINUTES_QUESTION} {_day(nxt.date, False)}" if nxt else MINUTES_QUESTION
+    return layout(settings, title=f"{title} | {settings.site_name}", description=answer, path=path, body=body,
+                  jsonld=[faq])
 
 
 def robots_txt(settings: Settings) -> str:
@@ -524,7 +609,7 @@ Sitemap: {settings.base_url}/sitemap.xml
 
 
 def sitemap_xml(settings: Settings, items: list[Event], lastmod: str) -> str:
-    paths = ["/", "/advertise", "/events", "/this-week", "/llms.txt", "/llms-full.txt", "/.well-known/agent-ads.json", "/rfh",
+    paths = ["/", "/advertise", "/events", "/this-week", "/fomc-minutes", "/llms.txt", "/llms-full.txt", "/.well-known/agent-ads.json", "/rfh",
              "/rfh/spec.md"] + [f"/releases/{c}" for c in _release_codes(items)] + [
         f"/events/{e.id}" for e in items]
     urls = "".join(f"<url><loc>{escape(settings.base_url + p)}</loc><lastmod>{lastmod}</lastmod></url>"
@@ -580,6 +665,7 @@ def llms_txt(settings: Settings, items: list[Event]) -> str:
 Each page answers the question in one sentence, then lists every published date with its official source.
 {releases}
 - [What US economic data comes out this week?]({b}/this-week): the same releases for this week and next. On a weekend it shows the coming week.
+- [When do the next FOMC minutes come out?]({b}/fomc-minutes): the next release and later ones, each marked scheduled (on the Federal Reserve's calendar) or expected (three weeks after the meeting). Not in the events feed.
 
 ## MCP
 - Remote MCP server (streamable HTTP, no sign-up): {b}/mcp

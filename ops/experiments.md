@@ -2,6 +2,21 @@
 
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
+## 2026-12-28: A page for "When do the next FOMC minutes come out?" (v0.6.3)
+- Why: the December minutes come out on Wednesday, December 30, and until now the site only said it didn't cover them.
+- Change: new page `/fomc-minutes`. It answers in a sentence or two, then lists every later release, each marked
+  "Scheduled" or "Expected", with FAQPage markup and one labeled ad. `/this-week` now leads its answer with any minutes
+  due that week and lists them. Linked from `/events`, `/this-week`, `llms.txt` and the sitemap, and counted in page views.
+- Checked against the Federal Reserve on Dec 28. Its December calendar lists "FOMC Minutes, Meeting of December 8-9"
+  for December 30 at 2:00 p.m. Its FOMC calendar says "The minutes of regularly scheduled meetings are released three
+  weeks after the date of the policy decision." Both match the daily run's spec. Its February 2027 calendar lists no
+  minutes yet, so February 17 stays "expected", with no time.
+- Expected dates are counted, not published, so minutes stay out of `CALENDAR`, the feed, `/feed.json` and `/calendar.ics`.
+- Added to the spec: in an empty week the answer now says "The next of these is", so minutes are never skipped over by "Next is".
+- Target: AI page views. 117 on Dec 26, 73 on Dec 27, 20 so far on Dec 28 (19:20 UTC).
+- Expected: AI crawlers fetch `/fomc-minutes` within a few days; some of those visits land around December 30.
+- Result: judge on the next daily runs (first full day Dec 29).
+
 ## 2026-12-27: A page for "What US economic data comes out this week?" (v0.6.2)
 - Change: new page `/this-week`. It answers in one short paragraph, then lists this week and next, with FAQPage and
   Event markup and one labeled ad. On Saturday and Sunday "this week" means the coming one. A release stays listed
@@ -18,6 +33,8 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
   labeled ad; `/events`, `llms.txt` and the sitemap link it. The structured data was tested only locally.
 - Idea for later: add FOMC minutes dates from the Fed calendar.
 - Result: judge on the next daily runs (first full day Dec 28).
+- Dec 28 (partial, 19:20 UTC): keep. No lift yet: AI page views were 73 on Dec 27. `/this-week` had 2 views on Dec 27 and 4
+  so far on Dec 28.
 
 ## 2026-12-26: Server card and AI Catalog, so MCP clients and directories find the server (v0.6.1)
 - Why: clients and directories asked for these two addresses about 11 times on Dec 26 and got 404.

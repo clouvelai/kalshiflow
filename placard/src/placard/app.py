@@ -23,7 +23,7 @@ from .config import Settings, load_settings
 from .store import Store
 
 API = "/api/v1"
-VERSION = "0.6.2"  # bump on each release; /health reports it with the deployed commit
+VERSION = "0.6.3"  # bump on each release; /health reports it with the deployed commit
 
 
 def _key(request: Request) -> str:
@@ -44,7 +44,8 @@ def _now_et() -> datetime:
 
 
 _TRACKED_PREFIXES = ("/events", "/releases/", "/llms", "/.well-known/", "/rfh", "/feed.json", "/sitemap.xml",
-                     "/robots.txt", "/openapi.json", "/advertise", "/mcp", "/calendar.ics", "/this-week")
+                     "/robots.txt", "/openapi.json", "/advertise", "/mcp", "/calendar.ics", "/this-week",
+                     "/fomc-minutes")
 
 
 class PageViewMiddleware:
@@ -263,6 +264,10 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     async def this_week(request: Request) -> Response:
         return _cached(HTMLResponse(pages.this_week_page(settings, events.CALENDAR, _now_et(),
                                                          pick_ad("site-card", request, "this-week-page"))))
+
+    async def fomc_minutes(request: Request) -> Response:
+        return _cached(HTMLResponse(pages.fomc_minutes_page(settings, _now_et(),
+                                                            pick_ad("site-card", request, "fomc-minutes-page"))))
 
     async def robots(request: Request) -> Response:
         return _cached(PlainTextResponse(pages.robots_txt(settings)))
@@ -521,6 +526,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         Route("/events/{event_id}", event_detail),
         Route("/releases/{code}", release_detail),
         Route("/this-week", this_week),
+        Route("/fomc-minutes", fomc_minutes),
         Route("/robots.txt", robots),
         Route("/sitemap.xml", sitemap),
         Route("/feed.json", feed_json),

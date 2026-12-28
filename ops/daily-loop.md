@@ -96,6 +96,8 @@ yesterday's change, today's change, any failure found, and anything that needs t
 ## Guardrails
 
 - Event dates in `placard/src/placard/events.py` come only from the official pages named there (BLS, BEA, Federal Reserve), never from memory. BLS and BEA dates are listed through December 2027 and FOMC meetings through January 2028; add 2028 dates as agencies publish them. After comparing every date with its source, update `CALENDAR_CHECKED` there: the release pages show it to readers. A release page returns 404 once its last date has passed.
+- FOMC minutes are separate from the calendar. When the Federal Reserve's monthly calendar lists a release, add its date,
+  time and page to `MINUTES_SCHEDULED` in `events.py` and update `MINUTES_CHECKED`. Until then the site calls it expected.
 
 - One change per day. No growth change on a day the site failed a check that could not be fixed.
 - Never force-push or rewrite history. Push only fast-forward commits to `main`.

@@ -1,0 +1,56 @@
+{
+  "base": "https://overtad.com",
+  "checks": {
+    "health": {
+      "commit": "d4bfb23",
+      "status": "healthy",
+      "version": "0.6.2"
+    }
+  },
+  "daily": [
+    {
+      "ai_page_views": 73,
+      "bookings": 0,
+      "clicks": 5,
+      "day": "2026-12-27",
+      "impressions": 358,
+      "mcp_calls": {
+        "get_ad_rate_card": 6,
+        "get_latest_economic_data": 1,
+        "get_upcoming_events": 4,
+        "initialize": 476,
+        "unknown_tool": 2
+      },
+      "mcp_requests": 489,
+      "page_views": 700,
+      "quotes": 0,
+      "requests": 511,
+      "revenue_usd": 0.0
+    },
+    {
+      "ai_page_views": 20,
+      "bookings": 0,
+      "clicks": 0,
+      "day": "2026-12-28",
+      "impressions": 338,
+      "mcp_calls": {
+        "get_ad_rate_card": 7,
+        "get_latest_economic_data": 2,
+        "get_upcoming_events": 4,
+        "initialize": 370,
+        "unknown_tool": 1
+      },
+      "mcp_requests": 384,
+      "page_views": 620,
+      "partial": true,
+      "quotes": 0,
+      "requests": 416,
+      "revenue_usd": 0.0
+    }
+  ],
+  "failures": [
+    "The daily run did not check structured data or page speed."
+  ],
+  "note": "Numbers as read by the daily run; Dec 28 is partial, at about 19:20 UTC. Health is from before the v0.6.3 deploy. The Dec 27 row was compared with the live daily stats before saving and matches.",
+  "taken_at": "2026-12-28"
+}
