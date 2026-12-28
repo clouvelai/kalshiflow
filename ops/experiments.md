@@ -15,6 +15,9 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
 - Added to the spec: in an empty week the answer now says "The next of these is", so minutes are never skipped over by "Next is".
 - Target: AI page views. 117 on Dec 26, 73 on Dec 27, 20 so far on Dec 28 (19:20 UTC).
 - Expected: AI crawlers fetch `/fomc-minutes` within a few days; some of those visits land around December 30.
+- Live checks on Dec 28: build 6117bd5. `/health` shows 0.6.3; `/fomc-minutes` shows the right answer, ten dates with only
+  December 30 "Scheduled", and one labeled ad; `/this-week` leads with the minutes; `/events`, `llms.txt` and the sitemap
+  link the page. The structured data was tested only locally.
 - Result: judge on the next daily runs (first full day Dec 29).
 
 ## 2026-12-27: A page for "What US economic data comes out this week?" (v0.6.2)
