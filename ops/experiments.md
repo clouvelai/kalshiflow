@@ -2,6 +2,22 @@
 
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
+## 2026-12-29: Starting prices when a price request leaves out the placement or quantity (v0.6.4)
+- Why: the only quote attempt on Dec 29 came over MCP with no placement and got an error (`unknown placement ''`).
+- Change: `quote_ad` over MCP and `POST /api/v1/quote` now answer such a request with starting prices: for each placement,
+  or the one named, the smallest order that reaches the $10 minimum, with an example to send next. The tool and the
+  OpenAPI document no longer mark the two fields as required for a quote. Prices, booking and the web form are unchanged.
+- Each starting price is a real quote for that quantity, so the two can't differ. It is logged under `incomplete_attempts`
+  as `quote: starting prices shown` and never counts as a quote. Wrong values are still refused, and booking still
+  needs both fields.
+- Added to the spec: the OpenAPI document also describes the starting-price answer.
+- Starting prices at launch: sponsored result $12 (2,000 impressions), feed sponsorship $15 (1 day), sponsored tool
+  $40 (1 week), site placement $12 (3,000 impressions).
+- Target: quotes a day. 0 on Dec 27, 28 and 29.
+- Expected: callers that ask without details see prices and some send a full quote request next. Compare
+  `quote: starting prices shown` with `quotes`.
+- Result: judge on the next daily runs (first full day Dec 30).
+
 ## 2026-12-28: A page for "When do the next FOMC minutes come out?" (v0.6.3)
 - Why: the December minutes come out on Wednesday, December 30, and until now the site only said it didn't cover them.
 - Change: new page `/fomc-minutes`. It answers in a sentence or two, then lists every later release, each marked
@@ -19,6 +35,8 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
   December 30 "Scheduled", and one labeled ad; `/this-week` leads with the minutes; `/events`, `llms.txt` and the sitemap
   link the page. The structured data was tested only locally.
 - Result: judge on the next daily runs (first full day Dec 29).
+- Dec 29 (partial, 19:20 UTC): keep, judge after December 30. `/fomc-minutes` had 3 views on Dec 28 and 4 so far on Dec 29.
+  AI page views were 47 on Dec 28 and 33 so far on Dec 29.
 
 ## 2026-12-27: A page for "What US economic data comes out this week?" (v0.6.2)
 - Change: new page `/this-week`. It answers in one short paragraph, then lists this week and next, with FAQPage and

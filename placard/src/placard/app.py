@@ -23,7 +23,7 @@ from .config import Settings, load_settings
 from .store import Store
 
 API = "/api/v1"
-VERSION = "0.6.3"  # bump on each release; /health reports it with the deployed commit
+VERSION = "0.6.4"  # bump on each release; /health reports it with the deployed commit
 
 
 def _key(request: Request) -> str:
@@ -149,6 +149,23 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         }
 
     def do_quote(body: dict, ua: str, channel: str = "api") -> tuple[int, dict]:
+        """Price one order. An agent that leaves out the placement or quantity gets starting prices instead.
+
+        The web form always sends both fields, so there a blank one is a mistake to point out."""
+        pid, quantity = body.get("placement_id"), body.get("quantity")
+        no_placement = pid is None or pid == ""
+        if channel != "web" and (no_placement or (quantity is None and isinstance(pid, str)
+                                                  and pid in ads.PLACEMENTS)):
+            # Not a quote: nobody chose a placement and quantity, so it must not count as one.
+            store.record_failed("quote", "starting prices shown", ua, channel)
+            return 200, {
+                "starting_quotes": ads.starting_quotes(settings.price_multiplier, None if no_placement else pid),
+                "message": ("Starting prices: for each placement, the smallest order that reaches the "
+                            f"${ads.MIN_BOOKING_USD:.0f} minimum. Nothing is booked. To price your own order, send "
+                            "placement_id and quantity (thousands of impressions, days or weeks, by the "
+                            "placement's unit)."),
+                "example": {"placement_id": "sponsored-result" if no_placement else pid, "quantity": 5},
+            }
         try:
             q = ads.quote(str(body.get("placement_id", "")), float(body.get("quantity", 0)),
                           settings.price_multiplier)

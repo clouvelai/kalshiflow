@@ -107,6 +107,16 @@ def quote(placement_id: str, quantity: float, multiplier: float) -> dict:
     }
 
 
+def starting_quotes(multiplier: float, placement_id: str | None = None) -> list[dict]:
+    """The smallest order that reaches the minimum booking, for one placement or all of them.
+
+    Each entry is a real quote() for that quantity, so it can never differ from what a buyer is quoted.
+    """
+    chosen = [PLACEMENTS[placement_id]] if placement_id else list(PLACEMENTS.values())
+    return [{**quote(p.id, math.ceil(MIN_BOOKING_USD / p.price(multiplier)), multiplier),
+             "name": p.name, "description": p.description} for p in chosen]
+
+
 # --- Creative policy -------------------------------------------------------------------------
 
 MAX_HEADLINE = 80

@@ -28,7 +28,7 @@ and identifies itself as `overtad-daily-loop`, which the site does not count.
 | Impressions by agent class | `impressions_by_agent` | Who actually receives ads (crawlers loading pages count here) |
 | MCP use | `mcp_calls` (per tool), `mcp_requests` (total) | Tool calls show use. `initialize` is only a client connecting, which directory checks do all day, so leave it out when judging demand |
 | Quotes, bookings, activations | `quotes`, `quotes_by_channel` (`api`, `mcp` or `web` form), `bookings`, `activations`, `quote_to_booking` | Buyer funnel (`api` or `mcp`) |
-| Stuck buyers | `incomplete_attempts` | Quote or booking attempts that failed (bad input, rejected creative) or were dry runs |
+| Stuck buyers | `incomplete_attempts` | Quote or booking attempts that failed (bad input, rejected creative), were dry runs, or asked for a price without naming a placement or quantity (`quote: starting prices shown`; not counted as quotes) |
 | What agents look for | `not_found` | 404 paths, the cheapest source of ideas for what to add |
 | Revenue | `revenue_usd`, `revenue_per_1k_requests` | The number the loop maximizes |
 | AEO health | snapshot `checks` and `failures` | JSON-LD present, sitemap parses, robots allows, pages 200, speed in ms |

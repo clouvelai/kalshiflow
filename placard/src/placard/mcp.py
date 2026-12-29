@@ -107,12 +107,13 @@ TOOL_DEFS: list[dict] = [
     {
         "name": "quote_ad",
         "title": "Price an ad placement",
-        "description": "Price a placement before buying. Free; commits to nothing. quantity is thousands of "
-                       "impressions, days or weeks, by the placement's unit.",
+        "description": "Price a placement before buying. Free; commits to nothing. Call it with no arguments for "
+                       "starting prices of every placement, or with only placement_id for one. For an exact "
+                       "price pass both; quantity is thousands of impressions, days or weeks, by the "
+                       "placement's unit.",
         "inputSchema": {"type": "object", "properties": {
             "placement_id": {"type": "string", "enum": list(PLACEMENTS)},
-            "quantity": {"type": "number", "exclusiveMinimum": 0}},
-            "required": ["placement_id", "quantity"]},
+            "quantity": {"type": "number", "exclusiveMinimum": 0}}},
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     },
     {

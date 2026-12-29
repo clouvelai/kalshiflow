@@ -781,11 +781,16 @@ def openapi(settings: Settings) -> dict:
             "placement_id": {"type": "string", "enum": placement_ids},
             "quantity": {"type": "number", "exclusiveMinimum": 0,
                          "description": "Thousands of impressions, days or weeks, by the placement's unit."}},
-            "required": ["placement_id", "quantity"]},
+            "description": "Send both fields for a quote. Leave out quantity, or both, for starting prices."},
         "Quote": {"type": "object", "properties": {
             "placement_id": {"type": "string"}, "unit": {"type": "string"}, "quantity": {"type": "number"},
             "unit_price_usd": {"type": "number"}, "total_usd": {"type": "number"},
             "payment_options": {"type": "array", "items": {"type": "object"}}}},
+        "StartingQuotes": {"type": "object", "properties": {
+            "starting_quotes": {"type": "array", "items": ref("Quote"),
+                                "description": "Per placement, the smallest order that reaches the minimum."},
+            "message": {"type": "string"}, "example": {"type": "object"}},
+            "required": ["starting_quotes", "message"]},
         "Creative": {"type": "object", "properties": {
             "advertiser": {"type": "string", "maxLength": 60},
             "headline": {"type": "string", "maxLength": MAX_HEADLINE},
@@ -794,7 +799,7 @@ def openapi(settings: Settings) -> dict:
         "BookingRequest": {"allOf": [ref("QuoteRequest"), {"type": "object", "properties": {
             "creative": ref("Creative"), "contact": {"type": "string"},
             "dry_run": {"type": "boolean", "description": "Check the creative and preview the ad; books nothing."}},
-            "required": ["creative"]}]},
+            "required": ["placement_id", "quantity", "creative"]}]},
         "PaymentRequired": {"type": "object", "properties": {
             "x402Version": {"type": "integer"}, "booking_id": {"type": "string"},
             "booking_token": {"type": "string"}, "status": {"type": "string"}, "quote": ref("Quote"),
@@ -843,7 +848,8 @@ def openapi(settings: Settings) -> dict:
             "/api/v1/quote": {"post": {
                 "operationId": "quoteAd", "summary": "Price a booking (free, commits to nothing)",
                 "requestBody": {"required": True, "content": js(ref("QuoteRequest"))},
-                "responses": {"200": ok("Quote", ref("Quote")), "400": err}}},
+                "responses": {"200": ok("Quote, or starting prices when the placement or quantity is left out",
+                                        {"anyOf": [ref("Quote"), ref("StartingQuotes")]}), "400": err}}},
             "/api/v1/bookings": {"post": {
                 "operationId": "bookAd", "summary": "Book a placement, or dry-run it",
                 "requestBody": {"required": True, "content": js(ref("BookingRequest"))},
