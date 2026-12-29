@@ -16,6 +16,9 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
 - Target: quotes a day. 0 on Dec 27, 28 and 29.
 - Expected: callers that ask without details see prices and some send a full quote request next. Compare
   `quote: starting prices shown` with `quotes`.
+- Live checks on Dec 29: build 19953bd. `/health` shows 0.6.4; the OpenAPI document and the MCP manifest describe the new
+  answer, and live unit prices match the ones tested. The request itself was tested only locally, over HTTP and MCP,
+  because this session can't POST to overtad.com.
 - Result: judge on the next daily runs (first full day Dec 30).
 
 ## 2026-12-28: A page for "When do the next FOMC minutes come out?" (v0.6.3)
