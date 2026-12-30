@@ -24,7 +24,7 @@ from .config import Settings, load_settings
 from .store import Store
 
 API = "/api/v1"
-VERSION = "0.7.1"  # bump on each release; /health reports it with the deployed commit
+VERSION = "0.8.0"  # bump on each release; /health reports it with the deployed commit
 
 
 def _key(request: Request) -> str:
@@ -110,6 +110,13 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
             imp = store.record_impression(b["id"], b["id"], placement_id, key, ua, endpoint)
             return ads.render_ad(b["id"], b["creative"], placement_id, f"{settings.base_url}/r/{b['id']}",
                                  imp, settings.base_url, house=False)
+        # Free trials fill only what no paid booking wants, before the publisher's own ads.
+        trials = [b for b in store.active_bookings(placement_id, include_trials=True) if b.get("trial")]
+        if trials:
+            b = random.choice(trials)
+            imp = store.record_impression(b["id"], b["id"], placement_id, key, ua, endpoint, trial=True)
+            return ads.render_ad(b["id"], b["creative"], placement_id, f"{settings.base_url}/r/{b['id']}",
+                                 imp, settings.base_url, trial=True)
         if not allow_house:
             return None
         h = random.choice(house)
@@ -177,7 +184,60 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         store.record_quote(q, ua, channel)
         return 200, {**q, "payment_options": payments.payment_options(settings, q["total_usd"], None)}
 
+    def _host(url: str) -> str:
+        from urllib.parse import urlparse
+        return (urlparse(url).hostname or "").lower()
+
+    def _is_test_destination(url: str) -> bool:
+        return _host(url) in publishers.OWN_HOSTS  # our own checks of the buying path
+
+    def do_trial(body: dict, ua: str, channel: str) -> tuple[int, dict]:
+        creative = body.get("creative") or {}
+        problems = ads.check_creative(creative)
+        if problems:
+            store.record_failed("trial", "creative rejected", ua, channel)
+            return 422, {"error": "creative rejected", "problems": problems}
+        clean = {k: str(creative.get(k, "")).strip() for k in ("advertiser", "headline", "body", "url")}
+        host, test = _host(clean["url"]), _is_test_destination(clean["url"])
+        if not test and store.trial_used(host):
+            store.record_failed("trial", "already used", ua, channel)
+            return 409, {"error": f"{host} has already had its free trial. Book a paid placement instead.",
+                         "next": {"tool": "quote_ad", "arguments": {}}}
+        if not test and store.active_trial_count() >= ads.MAX_ACTIVE_TRIALS:
+            store.record_failed("trial", "trials full", ua, channel)
+            return 409, {"error": "All free trial slots are running. Try again in a few days, or book a paid "
+                                  "placement, which always serves first."}
+        q = {"placement_id": ads.TRIAL_PLACEMENT, "quantity": ads.TRIAL_IMPRESSIONS / 1000, "total_usd": 0.0}
+        b = store.create_booking(q, clean, str(body.get("contact", ""))[:200], channel, trial=True, test=test)
+        store.activate_booking(b["id"], "trial")
+        resource = f"{settings.base_url}{API}/bookings/{b['id']}"
+        return 201, {
+            "trial": True, "booking_id": b["id"], "booking_token": b["token"], "status": "active",
+            "impressions": ads.TRIAL_IMPRESSIONS, "total_usd": 0,
+            "preview": ads.render_ad(b["id"], clean, ads.TRIAL_PLACEMENT, f"{settings.base_url}/r/{b['id']}",
+                                     "im_PREVIEW", settings.base_url, trial=True),
+            "delivery_url": f"{resource}?token={b['token']}",
+            "message": (f"Your free trial is live: up to {ads.TRIAL_IMPRESSIONS} impressions in the "
+                        "sponsored-result slot, labeled as a free trial, whenever no paid ad is booked. "
+                        "Read results any time with get_booking; it reports clicks against Overtad's own ads "
+                        "and how to buy more of the same ad in one call. Keep booking_token: it is the only "
+                        "way to read results or reuse this ad."),
+            "test": test,
+        }
+
     def do_book(body: dict, ua: str, channel: str = "api") -> tuple[int, dict]:
+        if body.get("trial") is True and body.get("dry_run") is not True:
+            return do_trial(body, ua, channel)
+        source = ""
+        if body.get("from_booking"):
+            prev = store.bookings.get(str(body.get("from_booking")))
+            tok = str(body.get("from_token", ""))
+            if not prev or not tok or not hmac.compare_digest(tok, prev["token"]):
+                store.record_failed("booking", "from_booking not found", ua, channel)
+                return 404, {"error": "from_booking not found; pass its booking_id and booking_token as from_token"}
+            body = {**body, "creative": body.get("creative") or prev["creative"]}
+            body.setdefault("placement_id", prev["placement_id"] if not prev.get("trial") else "sponsored-result")
+            source = prev["id"]
         try:
             q = ads.quote(str(body.get("placement_id", "")), float(body.get("quantity", 0)),
                           settings.price_multiplier)
@@ -203,7 +263,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
                          "accepts": options,
                          "message": "Dry run: the creative passed policy and nothing was booked or charged. "
                                     "Send the same request without dry_run to hold the booking."}
-        b = store.create_booking(q, clean, str(body.get("contact", ""))[:200], channel)
+        b = store.create_booking(q, clean, str(body.get("contact", ""))[:200], channel,
+                                 test=_is_test_destination(clean["url"]), from_booking=source)
         resource = f"{settings.base_url}{API}/bookings/{b['id']}"
         accepts = payments.payment_options(settings, q["total_usd"], resource)
         return 402, {
@@ -225,7 +286,38 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         b = store.bookings.get(bid)
         if not b or not token or not hmac.compare_digest(token, b["token"]):
             return 404, {"error": "not found"}
-        return 200, store.delivery(bid)
+        return 200, report(bid)
+
+    def report(bid: str) -> dict:
+        """Delivery plus what it means, in words an agent can pass straight to the person it works for."""
+        d = store.delivery(bid)
+        b = store.bookings[bid]
+        if d["status"] != "active":
+            return {**d, "summary": "Not live yet: the booking waits for payment."}
+        base = store.house_click_rate(d["activated_at"] or 0)
+        rate = round(d["clicks"] / d["served_impressions"], 4) if d["served_impressions"] else None
+        who = ", ".join(f"{n} {k}" for k, n in sorted(d["by_agent"].items(), key=lambda kv: -kv[1])) or "none yet"
+        kind = "free trial" if d["trial"] else "booking"
+        summary = (f"Your Overtad {kind} for {b['creative']['advertiser']} was shown {d['served_impressions']} "
+                   f"times and clicked {d['clicks']} times")
+        if rate is not None and base["click_rate"] is not None:
+            summary += f" ({rate:.1%}, against {base['click_rate']:.1%} for Overtad's own ads over the same time)"
+        summary += f". Shown to: {who}."
+        if d["remaining_impressions"] == 0:
+            summary += " It has finished."
+        suggest = 5 if d["trial"] else max(int(round(b["quantity"])), 1)
+        q = ads.quote("sponsored-result", float(suggest), settings.price_multiplier) if d["trial"] or \
+            b["placement_id"] == "sponsored-result" else ads.quote(b["placement_id"], b["quantity"],
+                                                                   settings.price_multiplier)
+        return {**d, "click_rate": rate,
+                "baseline": {"what": "clicks per impression on Overtad's own ads since this booking started",
+                             **base},
+                "summary": summary,
+                "buy_again": {"tool": "book_ad", "quote": q,
+                              "arguments": {"placement_id": q["placement_id"], "quantity": q["quantity"],
+                                            "from_booking": bid, "from_token": "<your booking_token>"},
+                              "note": "Reuses this ad's creative. Answers with the payment options; nothing "
+                                      "is charged until you pay."}}
 
     async def do_pay(bid: str, token: str, tx: str) -> tuple[int, dict]:
         b = store.bookings.get(bid)
@@ -393,7 +485,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     async def booking_delivery(request: Request) -> Response:
         bid = request.path_params["booking_id"]
         if is_admin(request) and bid in store.bookings:
-            return JSONResponse(store.delivery(bid))
+            return JSONResponse(report(bid))
         status, out = do_booking(bid, request.query_params.get("token", ""))
         return JSONResponse(out, status_code=status)
 
@@ -466,7 +558,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     async def advertise_submit(request: Request) -> Response:
         f = await _form(request)
         action = f.get("action", "quote")
-        if action not in ("quote", "preview", "book"):
+        if action not in ("quote", "preview", "book", "trial"):
             action = "quote"
         body = {"placement_id": f.get("placement_id", ""), "quantity": f.get("quantity", "0")}
         ua = _ua(request)
@@ -474,13 +566,14 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
             status, out = do_quote(body, ua, "web")
         else:
             body.update({"creative": {k: f.get(k, "") for k in ("advertiser", "headline", "body", "url")},
-                         "contact": f.get("contact", ""), "dry_run": action == "preview"})
+                         "contact": f.get("contact", ""), "dry_run": action == "preview",
+                         "trial": action == "trial"})
             status, out = do_book(body, ua, "web")
         result = pages.advertise_result(settings, action, status, out, f)
         keep = {k: f.get(k, "") for k in ("placement_id", "quantity", "advertiser", "headline", "body", "url",
                                           "contact")}
         return HTMLResponse(pages.advertise_page(settings, ads.PLACEMENTS.values(), result, keep),
-                            status_code=200 if status in (200, 402) else 400)
+                            status_code=200 if status in (200, 201, 402) else 400)
 
     async def advertise_pay(request: Request) -> Response:
         f = await _form(request)

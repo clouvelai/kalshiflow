@@ -3,6 +3,19 @@
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
 
+
+## 2026-12-30: Agents can try an ad free, read what it did, and buy again in one call (v0.8.0)
+- Why: the owner wants agents themselves to choose Overtad as their spending grows. Walking the path as
+  an agent: nothing could be learned without paying at least 10 USD first; results were bare counts with
+  nothing to compare them to; buying again meant sending the whole ad again.
+- Change: `book_ad`/`POST /api/v1/bookings` with `trial` runs a free first ad (200 impressions, one per
+  destination site, live at once, served only when no paid ad is booked, labeled "Sponsored (free
+  trial)" with `paid: false`). Results (`get_booking`) add a baseline from Overtad's own ads, a summary
+  sentence and `buy_again` (`from_booking`). House ad and rate card mention the trial; /advertise has a
+  trial button. Stats: `trial_bookings`, `trial_impressions`, `repeat_bookings`.
+- Target: 3 outside trials by Jan 31; 1 paid repeat by Feb 28.
+- Result: judge on the next daily runs.
+
 ## 2026-12-30: Server owners can try our ads themselves; icons for directories (v0.7.0)
 - Why: the owner asked (Dec 30) that growth not depend on him. The emailed demand test needed his sends.
   Evidence: Glama already lists Overtad from the official registry by itself, and directories call

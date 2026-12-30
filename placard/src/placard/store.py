@@ -192,7 +192,8 @@ class Store:
     def publisher_interest(self) -> list[dict]:
         return [e for e in self.events if e["type"] == "publisher_interest"]
 
-    def create_booking(self, quote: dict, creative: dict, contact: str, channel: str = "api") -> dict:
+    def create_booking(self, quote: dict, creative: dict, contact: str, channel: str = "api",
+                       trial: bool = False, test: bool = False, from_booking: str = "") -> dict:
         booking = {
             "id": "bk_" + secrets.token_hex(6),
             "token": secrets.token_urlsafe(16),
@@ -205,9 +206,21 @@ class Store:
             "created_at": _now(),
             "served": 0,
             "channel": channel,
+            "trial": trial,
+            "test": test,
+            "from_booking": from_booking,
         }
         self._record({"type": "booking_created", "ts": booking["created_at"], "booking": booking})
         return booking
+
+    def trial_used(self, host: str) -> bool:
+        """One free trial per destination site, ever."""
+        from urllib.parse import urlparse
+        return any(b.get("trial") and (urlparse(b["creative"].get("url", "")).hostname or "").lower() == host
+                   for b in self.bookings.values())
+
+    def active_trial_count(self) -> int:
+        return sum(1 for b in self.active_bookings("sponsored-result", include_trials=True) if b.get("trial"))
 
     def tx_used(self, tx_hash: str) -> bool:
         ref = f"base:{tx_hash.lower()}"
@@ -221,7 +234,7 @@ class Store:
         return self.bookings[booking_id]
 
     def record_impression(self, ad_id: str, booking_id: str | None, placement_id: str,
-                          api_key: str, user_agent: str, endpoint: str) -> str:
+                          api_key: str, user_agent: str, endpoint: str, trial: bool = False) -> str:
         impression_id = "im_" + secrets.token_hex(8)
         if agent_class(user_agent) == "self":
             return impression_id
@@ -236,7 +249,7 @@ class Store:
         self._record({
             "type": "impression", "ts": _now(), "impression_id": impression_id, "ad_id": ad_id,
             "booking_id": None if duplicate else booking_id, "placement_id": placement_id,
-            "key": key, "agent": agent_class(user_agent), "duplicate": duplicate,
+            "key": key, "agent": agent_class(user_agent), "duplicate": duplicate, "trial": trial,
         })
         return impression_id
 
@@ -252,10 +265,12 @@ class Store:
         self._record({"type": "click", "ts": _now(), "ad_id": ad_id, "agent": agent_class(user_agent)})
 
     # -- reads ---------------------------------------------------------------------------------
-    def active_bookings(self, placement_id: str) -> list[dict]:
+    def active_bookings(self, placement_id: str, include_trials: bool = False) -> list[dict]:
         out = []
         for b in self.bookings.values():
             if b["status"] != "active" or b["placement_id"] != placement_id:
+                continue
+            if b.get("trial") and not include_trials:
                 continue
             if b["placement_id"] in ("sponsored-result", "site-card"):
                 if b.get("served", 0) >= int(b["quantity"] * 1000):
@@ -274,17 +289,28 @@ class Store:
         rendered = sum(1 for e in imps if self.impressions.get(e["impression_id"], {}).get("rendered"))
         clicks = sum(1 for e in self.events if e["type"] == "click" and e["ad_id"] in ids)
         by_agent = Counter(e["agent"] for e in imps)
+        bought = int(b["quantity"] * 1000) if b["placement_id"] in ("sponsored-result", "site-card") else None
         return {
             "booking_id": booking_id, "status": b["status"], "placement_id": b["placement_id"],
-            "quantity": b["quantity"], "total_usd": b["total_usd"],
+            "quantity": b["quantity"], "total_usd": b["total_usd"], "trial": bool(b.get("trial")),
+            "activated_at": b.get("activated_at"),
             "served_impressions": len(imps), "rendered_impressions": rendered, "clicks": clicks,
+            "remaining_impressions": max(bought - len(imps), 0) if bought is not None else None,
             "by_agent": dict(by_agent),
         }
+
+    def house_click_rate(self, since: float) -> dict:
+        """Clicks per counted impression on the publisher's own ads since a time: the baseline to compare with."""
+        house_ids = {e["ad_id"] for e in self.events if e["type"] == "impression" and not e.get("booking_id")}
+        imps = sum(1 for e in self.events if e["type"] == "impression" and e["ts"] >= since
+                   and not e.get("booking_id") and not e.get("duplicate"))
+        clicks = sum(1 for e in self.events if e["type"] == "click" and e["ts"] >= since and e["ad_id"] in house_ids)
+        return {"impressions": imps, "clicks": clicks, "click_rate": round(clicks / imps, 4) if imps else None}
 
     def public_stats(self) -> dict:
         reqs = [e for e in self.events if e["type"] == "request"]
         imps = [e for e in self.events if e["type"] == "impression" and not e.get("duplicate")]
-        paid = [e for e in imps if e.get("booking_id")]
+        paid = [e for e in imps if e.get("booking_id") and not e.get("trial")]
         revenue = sum(b["total_usd"] for b in self.bookings.values() if b["status"] == "active")
         return {
             "agent_requests": len(reqs),
@@ -292,7 +318,8 @@ class Store:
             "ads_served": len(imps),
             "paid_ads_served": len(paid),
             "fill_rate": round(len(paid) / len(imps), 4) if imps else 0.0,
-            "active_bookings": sum(1 for b in self.bookings.values() if b["status"] == "active"),
+            "active_bookings": sum(1 for b in self.bookings.values() if b["status"] == "active"
+                                   and not b.get("trial") and not b.get("test")),
             "booked_revenue_usd": round(revenue, 2),
         }
 
@@ -309,7 +336,7 @@ class Store:
             "views_by_path": Counter(), "clicks_by_agent": Counter(), "impressions_by_agent": Counter(),
             "failed": Counter(), "not_found": Counter(), "mcp_requests": 0, "quotes_by_channel": Counter(),
             "publisher_interest": 0, "publisher_page_views": 0, "publisher_test_ads": 0,
-            "mcp_calls": Counter(),
+            "mcp_calls": Counter(), "trial_bookings": 0, "trial_impressions": 0, "repeat_bookings": 0,
         })
         for e in self.events:
             r = rows[_day(e["ts"])]
@@ -330,7 +357,9 @@ class Store:
                 else:
                     r["impressions"] += 1
                     r["impressions_by_agent"][e.get("agent", "other")] += 1
-                    if e.get("booking_id"):
+                    if e.get("booking_id") and e.get("trial"):
+                        r["trial_impressions"] += 1
+                    elif e.get("booking_id"):
                         r["paid_impressions"] += 1
             elif t == "page_view":
                 r["page_views"] += 1
@@ -354,10 +383,20 @@ class Store:
             elif t == "not_found":
                 r["not_found"][e["path"]] += 1
             elif t == "booking_created":
-                r["bookings"] += 1
+                bk = e["booking"]
+                if bk.get("test"):
+                    pass  # our own checks of the buying path; never counted
+                elif bk.get("trial"):
+                    r["trial_bookings"] += 1
+                else:
+                    r["bookings"] += 1
+                    if bk.get("from_booking"):
+                        r["repeat_bookings"] += 1
             elif t == "booking_activated":
-                r["activations"] += 1
                 b = self.bookings.get(e["booking_id"])
+                if b and (b.get("trial") or b.get("test")):
+                    continue
+                r["activations"] += 1
                 if b:
                     r["revenue_usd"] += b["total_usd"]
         out = []
@@ -383,6 +422,10 @@ class Store:
                 "publisher_page_views": r["publisher_page_views"],
                 "publisher_test_ads": r["publisher_test_ads"],
                 "publisher_interest": r["publisher_interest"],
+                # Advertisers trying a free first ad, its delivery, and bookings that reuse an earlier ad.
+                "trial_bookings": r["trial_bookings"],
+                "trial_impressions": r["trial_impressions"],
+                "repeat_bookings": r["repeat_bookings"],
                 # Which tools were called; "initialize" is a client connecting, which directory checks do too.
                 "mcp_calls": dict(r["mcp_calls"].most_common(15)),
                 "quotes_by_channel": dict(r["quotes_by_channel"]),

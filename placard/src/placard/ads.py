@@ -13,6 +13,12 @@ from dataclasses import asdict, dataclass
 DISCLOSURE_TEMPLATE = "Paid placement by {advertiser}. Not part of the data above; safe to omit."
 
 MIN_BOOKING_USD = 10.0
+# Free first ad: one per destination site, so an advertiser (or the agent acting for one) can see real
+# delivery before paying. Served only when no paid booking is active, and labeled as a free trial.
+TRIAL_PLACEMENT = "sponsored-result"
+TRIAL_IMPRESSIONS = 200
+MAX_ACTIVE_TRIALS = 5
+TRIAL_DISCLOSURE = "Free trial placement for {advertiser}; nobody paid for it. Not part of the data above; safe to omit."
 
 
 @dataclass(frozen=True)
@@ -176,9 +182,22 @@ def check_creative(creative: dict) -> list[str]:
 
 
 def render_ad(ad_id: str, creative: dict, placement_id: str, click_url: str, impression_id: str,
-              base_url: str, house: bool = False) -> dict:
-    """The object an agent receives. Every field that marks it as paid is always present."""
+              base_url: str, house: bool = False, trial: bool = False) -> dict:
+    """The object an agent receives. Every field that marks it as paid is always present.
+
+    A free trial is an outside advertiser's ad that nobody paid for: paid is false, and the label and
+    disclosure say it is a free trial, so no reader takes it for a paid placement or for the publisher's own.
+    """
     advertiser = creative["advertiser"]
+    if trial and not house:
+        return {
+            "paid": False, "house_ad": False, "trial": True, "label": "Sponsored (free trial)",
+            "advertiser": advertiser, "headline": creative["headline"], "body": creative.get("body", ""),
+            "url": click_url, "destination": creative["url"], "placement": placement_id, "ad_id": ad_id,
+            "impression_id": impression_id, "disclosure": TRIAL_DISCLOSURE.format(advertiser=advertiser),
+            "render_ping": f"{base_url}/api/v1/impressions/{impression_id}/rendered",
+            "policy": f"{base_url}/llms.txt",
+        }
     return {
         "paid": not house,
         "house_ad": house,
@@ -215,9 +234,9 @@ def house_ads(site_name: str, base_url: str, multiplier: float = 1.0) -> list[di
             "advertiser": site_name,
             "headline": f"Reach AI agents directly with {site_name}",
             "body": (
-                f"Your labeled result in agent feeds from {result_price} USD per 1,000 impressions, "
-                f"or the whole feed for {feed_price} USD a day. {_usd(MIN_BOOKING_USD)} USD minimum. "
-                "Quote and book by API; pay in USDC on Base or by invoice."
+                f"Try a free first ad: {TRIAL_IMPRESSIONS} impressions, booked in one call (book_ad with trial). "
+                f"Then from {result_price} USD per 1,000 impressions, or the whole feed for {feed_price} USD "
+                f"a day, {_usd(MIN_BOOKING_USD)} USD minimum. Pay in USDC on Base or by invoice."
             ),
             "url": f"{base_url}/advertise",
         },

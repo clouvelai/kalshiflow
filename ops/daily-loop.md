@@ -58,6 +58,40 @@ Closed routes, not to plan around: cold or promotional email or messages, public
 listings, pull requests or accounts on other sites, paid listings or ads, new terms. If one of these is
 clearly the best next move, name it once in the report with what it would gain.
 
+## Agents as advertisers (from Dec 30)
+
+The owner wants Overtad to be where AI agents, spending for the products they work for, choose to
+advertise. Walk this path as such an agent each week and fix the first place it breaks:
+
+| Step | State (Dec 30, v0.8.0) |
+| --- | --- |
+| Find Overtad | MCP registry listing, directories that copy it, llms.txt, rate card, house ad in every feed |
+| Decide it's worth trying | Free first ad: `book_ad` with `trial` (200 impressions, one per site, labeled as a free trial) |
+| Book with no human | One call for a trial; paid booking answers with payment options |
+| Pay with no human | USDC on Base, then `submit_payment` with the transaction hash. Breaks for agents without a Base wallet, and it takes two calls |
+| See what the ad did | `get_booking`: impressions, clicks, who saw it, a baseline from Overtad's own ads, a one-sentence summary to pass on |
+| Buy again | `buy_again` in the results gives the exact `book_ad` call with `from_booking` |
+
+Measures (public daily stats): `trial_bookings`, `trial_impressions`, `repeat_bookings`, `activations`.
+Bookings and trials whose link points at overtad.com are our own checks and are never counted.
+Target: 3 outside trial bookings by Jan 31; 1 paid booking from a trial (`repeat_bookings` then an
+activation) by Feb 28. These feed the Jan 31 and Feb 28 tests above.
+
+Queued, one a day, in this order unless the numbers say otherwise:
+1. Show the free trial wherever an agent first meets Overtad: `get_ad_rate_card` answer text, the MCP
+   `instructions`, `/advertise` opening line, the `/.well-known/mcp.json` description.
+2. Results an agent doesn't have to poll: an optional `notify_url` on a booking; Overtad POSTs the same
+   report there when the ad finishes. Only to the URL the booker gave, https only, once, never to a person.
+3. Honest audience facts in the rate card: last 7 days of counted impressions by agent class and the
+   publisher-ad click rate, so an agent can judge the buy before the trial.
+4. A trial that finished with clicks above the baseline gets the same `buy_again` call at the smallest
+   order that meets the minimum.
+5. Not for the daily run, needs the owner's yes: payment inside the booking call (x402). The Coinbase
+   facilitator needs a developer account; facilitators listed in the x402 docs (PayAI, Radius, Mogami)
+   say they need no API key, but each is a third party in the payment path and would be a new payment
+   setting. Bring it to the owner once a trial has turned into an intent to pay, with the facilitator
+   checked, not before.
+
 ## When a server owner signs up on /publishers
 
 The public daily stats show only the count (`publisher_interest`); the address never appears there.
@@ -103,6 +137,7 @@ Fix any snapshot `failures` first: they come before growth. Otherwise aim at the
 | Few AI crawler or agent views | Add a sourced explainer page; improve `llms.txt` wording; add JSON-LD fields; make pages faster |
 | Views but few feed requests | Make the API more visible on pages; add an example to `llms.txt`; add a feed filter agents ask for |
 | Requests but low paid fill | Sharpen house-ad copy that sells the space; add a founding-advertiser offer line on the site |
+| Agents read the rate card but don't book a trial | Take the next item from "Agents as advertisers" |
 | Fill above 80% | Raise base prices in `ads.py` by at most 20% |
 | Quotes but no bookings | Simplify the booking response, docs or examples |
 | Calendar runs out within 60 days | Add the next official release dates, read from the Federal Reserve and BLS pages, with sources |

@@ -122,21 +122,28 @@ TOOL_DEFS: list[dict] = [
         "description": "Hold a booking for a placement with your creative. Nothing is charged here: the result "
                        "lists payment options (USDC on Base or invoice), and the ad serves once paid. "
                        "Set dry_run to check the creative and see the ad as agents will receive it, "
-                       "without booking.",
+                       "without booking. Set trial (with only creative) for a free first ad: 200 impressions, "
+                       "live at once, one per destination site, labeled as a free trial. Pass from_booking "
+                       "and from_token to buy more of an earlier ad without sending the creative again.",
         "inputSchema": {"type": "object", "properties": {
             "placement_id": {"type": "string", "enum": list(PLACEMENTS)},
             "quantity": {"type": "number", "exclusiveMinimum": 0},
             "creative": _CREATIVE_SCHEMA,
             "contact": {"type": "string", "description": "Optional email for delivery questions."},
-            "dry_run": {"type": "boolean", "default": False}},
-            "required": ["placement_id", "quantity", "creative"]},
+            "dry_run": {"type": "boolean", "default": False},
+            "trial": {"type": "boolean", "default": False,
+                      "description": "Free first ad for this destination site; needs only creative."},
+            "from_booking": {"type": "string", "description": "An earlier booking_id whose creative to reuse."},
+            "from_token": {"type": "string", "description": "That booking's booking_token."}}},
         "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
                         "openWorldHint": False},
     },
     {
         "name": "get_booking",
         "title": "Booking status and delivery",
-        "description": "Status and delivery counts (served, rendered, clicked, by agent type) for a booking.",
+        "description": "Results for a booking or free trial: impressions, clicks and who saw it, compared with "
+                       "Overtad's own ads, as a one-sentence summary to pass on, plus the exact book_ad call "
+                       "to buy more of the same ad.",
         "inputSchema": {"type": "object", "properties": {
             "booking_id": {"type": "string"}, "token": {"type": "string"}},
             "required": ["booking_id", "token"]},
@@ -264,7 +271,7 @@ async def call_tool(tools: Tools, name: str, args: dict, key: str, ua: str) -> d
     if name == "book_ad":
         status, out = tools.do_book(args, ua, "mcp")
         # 402 here means "booked, awaiting payment", which is a successful tool call.
-        return _tool_result(out, status not in (200, 402))
+        return _tool_result(out, status not in (200, 201, 402))
     if name == "get_booking":
         status, out = tools.do_booking(str(args.get("booking_id", "")), str(args.get("token", "")))
         return _tool_result(out, status >= 400)

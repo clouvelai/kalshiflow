@@ -690,6 +690,7 @@ Each page answers the question in one sentence, then lists every published date 
 - Price an ad before you buy: `curl -s -X POST {b}/api/v1/quote -H 'Content-Type: application/json' -d '{{"placement_id":"feed-sponsorship","quantity":1}}'`
 - Quotes are free and commit you to nothing. Change `placement_id` and `quantity` using the rate card.
 - Check an ad without booking: POST the booking request with `"dry_run": true`. Buying guide: {b}/advertise
+- Free first ad: POST {{"trial": true, "creative": {{...}}}} to /api/v1/bookings (or book_ad with trial). 200 impressions, labeled as a free trial, one per destination site. Results: GET the delivery_url, or get_booking; it compares clicks with Overtad's own ads and gives the one call to buy more of the same ad (from_booking).
 
 ## Buying ads
 - [Rate card]({b}/.well-known/agent-ads.json)
@@ -709,6 +710,11 @@ def rate_card(settings: Settings) -> dict:
         "publisher": {"name": settings.site_name, "url": b, "contact": settings.contact_email or None},
         "currency": "USD",
         "minimum_booking_usd": MIN_BOOKING_USD,
+        "free_trial": {"impressions": 200, "placement": "sponsored-result", "limit": "one per destination site",
+                       "label": "Sponsored (free trial)", "paid": False,
+                       "how": "book with trial true and a creative; no payment"},
+        "results": "get_booking or the delivery_url: impressions, clicks, who saw it, a baseline from "
+                   "Overtad's own ads, a one-sentence summary, and the call to buy more (from_booking)",
         "placements": [p.to_dict(settings.price_multiplier) for p in PLACEMENTS.values()],
         "inventory": [{"feed": "events", "url": f"{b}/api/v1/events", "placements": ["sponsored-result",
                                                                                      "feed-sponsorship"]},
@@ -803,8 +809,13 @@ def openapi(settings: Settings) -> dict:
             "required": ["advertiser", "headline", "url"]},
         "BookingRequest": {"allOf": [ref("QuoteRequest"), {"type": "object", "properties": {
             "creative": ref("Creative"), "contact": {"type": "string"},
-            "dry_run": {"type": "boolean", "description": "Check the creative and preview the ad; books nothing."}},
-            "required": ["placement_id", "quantity", "creative"]}]},
+            "dry_run": {"type": "boolean", "description": "Check the creative and preview the ad; books nothing."},
+            "trial": {"type": "boolean", "description": "Free first ad (200 impressions, one per destination "
+                                                        "site); needs only creative."},
+            "from_booking": {"type": "string", "description": "Reuse this earlier booking's creative."},
+            "from_token": {"type": "string", "description": "The earlier booking's booking_token."}},
+            "required": ["placement_id", "quantity", "creative"],
+            "description": "With trial, only creative is needed; with from_booking, creative may be left out."}]},
         "PaymentRequired": {"type": "object", "properties": {
             "x402Version": {"type": "integer"}, "booking_id": {"type": "string"},
             "booking_token": {"type": "string"}, "status": {"type": "string"}, "quote": ref("Quote"),
@@ -859,10 +870,11 @@ def openapi(settings: Settings) -> dict:
                 "operationId": "bookAd", "summary": "Book a placement, or dry-run it",
                 "requestBody": {"required": True, "content": js(ref("BookingRequest"))},
                 "responses": {"200": ok("Dry run result; nothing booked"),
+                              "201": ok("Free trial live"), "409": err,
                               "402": ok("Booking held; payment required", ref("PaymentRequired")),
                               "400": err, "422": ok("Creative rejected", ref("Error"))}}},
             "/api/v1/bookings/{booking_id}": {"get": {
-                "operationId": "getBooking", "summary": "Booking status and delivery",
+                "operationId": "getBooking", "summary": "Results: delivery, clicks against a baseline, a summary, and how to buy again",
                 "parameters": [bid, {"name": "token", "in": "query", "required": True, "schema": {"type": "string"}}],
                 "responses": {"200": ok("Delivery report"), "404": err}}},
             "/api/v1/bookings/{booking_id}/payment": {"post": {
@@ -954,7 +966,9 @@ def advertise_form(settings: Settings, values: dict | None = None) -> str:
 {_field("contact", "Your email (optional, for delivery questions)", v.get("contact", ""), "email")}
 <div class="actions"><button name="action" value="quote">Get a quote</button>
 <button name="action" value="preview">Preview my ad</button>
-<button name="action" value="book">Book it</button></div></form></section>"""
+<button name="action" value="book">Book it</button>
+<button name="action" value="trial">Run a free trial</button></div>
+<p class="note">A free trial runs your ad for up to 200 impressions, labeled as a free trial, with no payment and no quantity needed. One per site.</p></form></section>"""
 
 
 def advertise_result(settings: Settings, action: str, status: int, out: dict, values: dict) -> str:
@@ -962,6 +976,12 @@ def advertise_result(settings: Settings, action: str, status: int, out: dict, va
         problems = out.get("problems") or [out.get("error", "Something was wrong with the request.")]
         msg = "".join(f"<li>{escape(str(p))}</li>" for p in problems)
         panel = f'<div class="card"><h3>Please fix this first</h3><ul>{msg}</ul></div>'
+    elif action == "trial":
+        panel = (f'<div class="card"><h3>Your free trial is live</h3><p>Up to {escape(str(out["impressions"]))} '
+                 "impressions, labeled as a free trial, whenever no paid ad is booked. Keep the private "
+                 f'<a href="{escape(out["delivery_url"])}">results link</a>: it shows impressions, clicks and '
+                 "how they compare with Overtad's own ads, and how to buy more of the same ad.</p></div>"
+                 + _ad_card({**out["preview"], "url": out["preview"]["destination"]}))
     elif action == "quote":
         panel = (f'<div class="card"><h3>Quote: {_money(out["total_usd"])}</h3><p>{escape(str(out["quantity"]))} '
                  f'× {_money(out["unit_price_usd"])} {escape(out["unit_label"])} (minimum {_money(out["minimum_usd"])}). '

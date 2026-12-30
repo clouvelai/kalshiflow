@@ -102,7 +102,8 @@ def test_schemas_say_what_is_optional():
     tools = {t["name"]: t for t in rpc_call(c, "tools/list").json()["result"]["tools"]}
     assert "required" not in tools["quote_ad"]["inputSchema"]
     assert "no arguments" in tools["quote_ad"]["description"]
-    assert tools["book_ad"]["inputSchema"]["required"] == ["placement_id", "quantity", "creative"]
+    # A free trial needs only creative, and a repeat booking only from_booking, so nothing is required.
+    assert "required" not in tools["book_ad"]["inputSchema"] and "trial" in tools["book_ad"]["description"]
     spec = c.get("/openapi.json").json()
     schemas = spec["components"]["schemas"]
     assert "required" not in schemas["QuoteRequest"]
