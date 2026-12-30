@@ -12,6 +12,9 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
   limit is full or the caller had one in the last 30 days.
 - Target: `trial_bookings`, 0 so far.
 - Expected: some agents already acting for an advertiser try a trial. Most connections are directory checks, so expect few.
+- Live checks on Dec 30: build a4f786c. `/health` shows 0.8.4; `/.well-known/mcp.json` carries the new sentence; the server
+  card is unchanged; the home page loads and no outside ads are live. The text sent on connecting was tested only
+  locally, because this session can't POST to overtad.com. It is built from the same function as the live description.
 - Result: judge on the next daily runs (first full day Dec 31).
 
 
