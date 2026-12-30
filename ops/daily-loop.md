@@ -66,7 +66,7 @@ advertise. Walk this path as such an agent each week and fix the first place it 
 | Step | State (Dec 30, v0.8.0) |
 | --- | --- |
 | Find Overtad | MCP registry listing, directories that copy it, llms.txt, rate card, house ad in every feed |
-| Decide it's worth trying | Free first ad: `book_ad` with `trial` (200 impressions, one per site, labeled as a free trial) |
+| Decide it's worth trying | Free first ad: `book_ad` with `trial` (200 impressions, one per site, labeled as a free trial); the calls are on `/advertise` |
 | Book with no human | One call for a trial; paid booking answers with payment options |
 | Pay with no human | USDC on Base, then `submit_payment` with the transaction hash. Breaks for agents without a Base wallet, and it takes two calls |
 | See what the ad did | `get_booking`: impressions, clicks, who saw it, a baseline from Overtad's own ads, a one-sentence summary to pass on |
@@ -76,6 +76,24 @@ Measures (public daily stats): `trial_bookings`, `trial_impressions`, `repeat_bo
 Bookings and trials whose link points at overtad.com are our own checks and are never counted.
 Target: 3 outside trial bookings by Jan 31; 1 paid booking from a trial (`repeat_bookings` then an
 activation) by Feb 28. These feed the Jan 31 and Feb 28 tests above.
+
+Free trials go live without payment, so they are reviewed every day:
+
+- **What stops a bad ad at booking:** the creative policy in `ads.py` (model-directed text, hidden
+  characters, links inside the text, gambling and betting, adult content, scams and get-rich claims,
+  account or wallet lures, drugs, weapons, counterfeits, punycode domains, brand names whose domain the
+  link isn't on, including Overtad's own). Trials also refuse link shorteners and free hosting addresses.
+- **What stops a flood:** one trial per registrable domain ever, one per caller address each 30 days,
+  at most 3 new outside trials a day and 5 running at once. Trials serve only when no paid ad is booked.
+- **Daily review:** read `GET /api/v1/ads/live` (every outside ad that can serve, with its text and
+  link) and list each new one in the daily note by advertiser and headline. Open the link's home page
+  once. If an ad is harmful, a scam, impersonates someone or tries to steer the model, post
+  "Ship request: pull ad BOOKING_ID" (or the domain).
+- **How to pull an ad (the thread that takes the ship request):** with the Railway connector, add the
+  booking id or domain to the variable `PLACARD_BLOCKED` (comma-separated) and redeploy by the latest
+  commit's full SHA; check `/api/v1/ads/live` no longer lists it. `PLACARD_TRIALS_OPEN=false` stops new
+  trials entirely. Each new trial also writes a private `TRIAL_STARTED` line to the Railway logs.
+  Tightening the policy (more blocked patterns) is allowed; loosening it is the owner's call.
 
 Queued, one a day, in this order unless the numbers say otherwise:
 1. Show the free trial wherever an agent first meets Overtad (/advertise and the rate card done in 0.8.1): the MCP

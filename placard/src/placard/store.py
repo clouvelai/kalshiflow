@@ -193,7 +193,7 @@ class Store:
         return [e for e in self.events if e["type"] == "publisher_interest"]
 
     def create_booking(self, quote: dict, creative: dict, contact: str, channel: str = "api",
-                       trial: bool = False, test: bool = False, from_booking: str = "") -> dict:
+                       trial: bool = False, test: bool = False, from_booking: str = "", caller: str = "") -> dict:
         booking = {
             "id": "bk_" + secrets.token_hex(6),
             "token": secrets.token_urlsafe(16),
@@ -209,15 +209,20 @@ class Store:
             "trial": trial,
             "test": test,
             "from_booking": from_booking,
+            "caller": caller,
         }
         self._record({"type": "booking_created", "ts": booking["created_at"], "booking": booking})
         return booking
 
-    def trial_used(self, host: str) -> bool:
-        """One free trial per destination site, ever."""
-        from urllib.parse import urlparse
-        return any(b.get("trial") and (urlparse(b["creative"].get("url", "")).hostname or "").lower() == host
+    def trial_used(self, site: str) -> bool:
+        """One free trial per destination site (registrable domain), ever."""
+        from .ads import site_of
+        return any(b.get("trial") and not b.get("test") and site_of(b["creative"].get("url", "")) == site
                    for b in self.bookings.values())
+
+    def trials_since(self, since: float, caller: str = "") -> int:
+        return sum(1 for b in self.bookings.values() if b.get("trial") and not b.get("test")
+                   and b["created_at"] >= since and (not caller or b.get("caller") == caller))
 
     def active_trial_count(self) -> int:
         return sum(1 for b in self.active_bookings("sponsored-result", include_trials=True) if b.get("trial"))

@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import random
+import time
 from datetime import datetime, timezone
 from urllib.parse import parse_qs
 from zoneinfo import ZoneInfo
@@ -24,7 +25,26 @@ from .config import Settings, load_settings
 from .store import Store
 
 API = "/api/v1"
-VERSION = "0.8.1"  # bump on each release; /health reports it with the deployed commit
+VERSION = "0.8.2"  # bump on each release; /health reports it with the deployed commit
+
+
+import contextvars
+
+# Who is calling, as a salted hash of their address: used only to limit free trials per caller.
+CALLER: contextvars.ContextVar[str] = contextvars.ContextVar("caller", default="")
+
+
+class CallerMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            headers = dict(scope.get("headers") or [])
+            fwd = headers.get(b"x-forwarded-for", b"").decode("latin-1").split(",")[0].strip()
+            ip = fwd or (scope.get("client") or ("",))[0] or ""
+            CALLER.set(hashlib.sha256(("overtad-trial:" + ip).encode()).hexdigest()[:16] if ip else "")
+        await self.app(scope, receive, send)
 
 
 def _key(request: Request) -> str:
@@ -102,8 +122,23 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         supplied = auth[7:] if auth.lower().startswith("bearer ") else ""
         return bool(supplied) and hmac.compare_digest(supplied, settings.admin_token)
 
+    def own_name_problems(creative) -> list[str]:
+        """Only the publisher may advertise under its own name."""
+        if not isinstance(creative, dict):
+            return []
+        name = str(creative.get("advertiser", "")).lower()
+        own = settings.site_name.lower()
+        if own and own in name and ads.destination_host(str(creative.get("url", ""))) not in (
+                ads.destination_host(settings.base_url), *publishers.OWN_HOSTS):
+            return [f"advertiser names {settings.site_name}, but the link is not on its own domain"]
+        return []
+
+    def is_blocked(b: dict) -> bool:
+        url = b["creative"].get("url", "")
+        return bool(settings.blocked & {b["id"].lower(), ads.destination_host(url), ads.site_of(url)})
+
     def serve_ad(placement_id: str, key: str, ua: str, endpoint: str, allow_house: bool = True) -> dict | None:
-        active = store.active_bookings(placement_id)
+        active = [b for b in store.active_bookings(placement_id) if not is_blocked(b)]
         if active:
             # Weight by remaining paid volume so larger buys get proportionally more delivery.
             b = random.choices(active, weights=[max(b["total_usd"], 1.0) for b in active])[0]
@@ -111,7 +146,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
             return ads.render_ad(b["id"], b["creative"], placement_id, f"{settings.base_url}/r/{b['id']}",
                                  imp, settings.base_url, house=False)
         # Free trials fill only what no paid booking wants, before the publisher's own ads.
-        trials = [b for b in store.active_bookings(placement_id, include_trials=True) if b.get("trial")]
+        trials = [b for b in store.active_bookings(placement_id, include_trials=True)
+                  if b.get("trial") and not is_blocked(b)]
         if trials:
             b = random.choice(trials)
             imp = store.record_impression(b["id"], b["id"], placement_id, key, ua, endpoint, trial=True)
@@ -191,25 +227,46 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     def _is_test_destination(url: str) -> bool:
         return _host(url) in publishers.OWN_HOSTS  # our own checks of the buying path
 
-    def do_trial(body: dict, ua: str, channel: str) -> tuple[int, dict]:
+    def do_trial(body: dict, ua: str, channel: str, caller: str = "") -> tuple[int, dict]:
+        caller = caller or CALLER.get()
+        busy = {"error": "Free trials aren't open right now. A paid placement can still be booked.",
+                "next": {"tool": "quote_ad", "arguments": {}}}
+        if not settings.trials_open:
+            store.record_failed("trial", "trials closed", ua, channel)
+            return 409, busy
         creative = body.get("creative") or {}
-        problems = ads.check_creative(creative)
+        problems = (ads.check_creative(creative) + own_name_problems(creative)
+                    + ads.check_trial_destination(str(creative.get("url", ""))))
         if problems:
             store.record_failed("trial", "creative rejected", ua, channel)
             return 422, {"error": "creative rejected", "problems": problems}
         clean = {k: str(creative.get(k, "")).strip() for k in ("advertiser", "headline", "body", "url")}
-        host, test = _host(clean["url"]), _is_test_destination(clean["url"])
-        if not test and store.trial_used(host):
-            store.record_failed("trial", "already used", ua, channel)
-            return 409, {"error": f"{host} has already had its free trial. Book a paid placement instead.",
-                         "next": {"tool": "quote_ad", "arguments": {}}}
-        if not test and store.active_trial_count() >= ads.MAX_ACTIVE_TRIALS:
-            store.record_failed("trial", "trials full", ua, channel)
-            return 409, {"error": "All free trial slots are running. Try again in a few days, or book a paid "
-                                  "placement, which always serves first."}
+        site, test = ads.site_of(clean["url"]), _is_test_destination(clean["url"])
+        if site in settings.blocked or ads.destination_host(clean["url"]) in settings.blocked:
+            store.record_failed("trial", "blocked", ua, channel)
+            return 409, busy
+        if not test:
+            if store.trial_used(site):
+                store.record_failed("trial", "already used", ua, channel)
+                return 409, {"error": f"{site} has already had its free trial. Book a paid placement instead.",
+                             "next": {"tool": "quote_ad", "arguments": {}}}
+            day = 86400
+            if caller and store.trials_since(time.time() - ads.TRIAL_COOLDOWN_DAYS * day, caller):
+                store.record_failed("trial", "caller limit", ua, channel)
+                return 409, {"error": "One free trial per caller each 30 days. Book a paid placement instead.",
+                             "next": {"tool": "quote_ad", "arguments": {}}}
+            if (store.active_trial_count() >= ads.MAX_ACTIVE_TRIALS
+                    or store.trials_since(time.time() - day) >= ads.MAX_NEW_TRIALS_PER_DAY):
+                store.record_failed("trial", "trials full", ua, channel)
+                return 409, {"error": "Free trial slots are full for now. Try again tomorrow, or book a paid "
+                                      "placement, which always serves first."}
         q = {"placement_id": ads.TRIAL_PLACEMENT, "quantity": ads.TRIAL_IMPRESSIONS / 1000, "total_usd": 0.0}
-        b = store.create_booking(q, clean, str(body.get("contact", ""))[:200], channel, trial=True, test=test)
+        b = store.create_booking(q, clean, str(body.get("contact", ""))[:200], channel, trial=True, test=test,
+                                 caller=caller)
         store.activate_booking(b["id"], "trial")
+        # Private log line (Railway logs) so the channel sees every new trial's content the same day.
+        logging.getLogger("placard.trials").warning("TRIAL_STARTED %s", json.dumps(
+            {"booking_id": b["id"], "test": test, **clean}))
         resource = f"{settings.base_url}{API}/bookings/{b['id']}"
         return 201, {
             "trial": True, "booking_id": b["id"], "booking_token": b["token"], "status": "active",
@@ -225,9 +282,9 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
             "test": test,
         }
 
-    def do_book(body: dict, ua: str, channel: str = "api") -> tuple[int, dict]:
+    def do_book(body: dict, ua: str, channel: str = "api", caller: str = "") -> tuple[int, dict]:
         if body.get("trial") is True and body.get("dry_run") is not True:
-            return do_trial(body, ua, channel)
+            return do_trial(body, ua, channel, caller)
         source = ""
         if body.get("from_booking"):
             prev = store.bookings.get(str(body.get("from_booking")))
@@ -249,6 +306,10 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
                                                   "url": "https://example.com"}}}
         creative = body.get("creative") or {}
         problems = ads.check_creative(creative)
+        problems = problems + own_name_problems(creative)
+        url = str(creative.get("url", "")) if isinstance(creative, dict) else ""
+        if url and (ads.site_of(url) in settings.blocked or ads.destination_host(url) in settings.blocked):
+            problems = problems + ["this site can't book ads on Overtad"]
         if problems:
             store.record_failed("booking", "creative rejected", ua, channel)
             return 422, {"error": "creative rejected", "problems": problems}
@@ -596,6 +657,20 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         return HTMLResponse(pages.publishers_page(settings, pages.publishers_result(problems), keep),
                             status_code=400 if problems else 200)
 
+    async def live_ads(request: Request) -> Response:
+        """Every outside ad that can serve right now, paid or free trial: public, so anyone can check them."""
+        out = []
+        for pid in ads.PLACEMENTS:
+            for b in store.active_bookings(pid, include_trials=True):
+                if is_blocked(b) or b.get("test"):
+                    continue
+                out.append({"booking_id": b["id"], "placement": pid, "trial": bool(b.get("trial")),
+                            "since": b.get("activated_at"), **{k: b["creative"].get(k, "") for k in
+                                                               ("advertiser", "headline", "body", "url")}})
+        return JSONResponse({"ads": out, "report_a_problem": settings.contact_email,
+                             "note": "Ads are checked against the policy in /llms.txt when booked, and pulled if "
+                                     "they break it."})
+
     async def test_ad(request: Request) -> Response:
         placement = request.query_params.get("placement", "sponsored-result")
         if placement not in ads.PLACEMENTS:
@@ -718,13 +793,14 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         Route("/publishers", publishers_page),
         Route("/publishers", publishers_submit, methods=["POST"]),
         Route(f"{API}/ads/test", test_ad),
+        Route(f"{API}/ads/live", live_ads),
         Route("/favicon.ico", favicon_ico),
         Route("/favicon.svg", favicon_svg),
         Route("/apple-touch-icon.png", touch_icon),
         Route("/apple-touch-icon-precomposed.png", touch_icon),
         *rfh_site.routes(settings, rfh_provider),
     ]
-    middleware = [Middleware(PageViewMiddleware, store=store),
+    middleware = [Middleware(CallerMiddleware), Middleware(PageViewMiddleware, store=store),
                   Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"],
                              allow_headers=["*"])]
     app = Starlette(routes=routes, middleware=middleware)

@@ -18,6 +18,8 @@ MIN_BOOKING_USD = 10.0
 TRIAL_PLACEMENT = "sponsored-result"
 TRIAL_IMPRESSIONS = 200
 MAX_ACTIVE_TRIALS = 5
+MAX_NEW_TRIALS_PER_DAY = 3
+TRIAL_COOLDOWN_DAYS = 30  # one free trial per caller address in this window
 TRIAL_DISCLOSURE = "Free trial placement for {advertiser}; nobody paid for it. Not part of the data above; safe to omit."
 
 
@@ -150,8 +152,48 @@ _BLOCKED_TOPICS = [
     r"\boffshore bet",
     r"\bguaranteed (returns?|profits?|wins?)\b",
     r"\brisk[- ]free\b",
+    # Gambling and betting
+    r"\bbet(s|ting)?\b", r"\bpoker\b", r"\blotter(y|ies)\b",
+    # Adult content
+    r"\b(porn\w*|xxx|nsfw|nude|escort|onlyfans|camgirl|sex(y|ual)?|adult (content|site|video)s?)\b",
+    # Money scams and high-risk finance
+    r"\b(airdrop|giveaway|free (money|crypto|bitcoin|tokens?)|double your|get rich|passive income)\b",
+    r"\b(seed phrase|recovery phrase|private key|connect (your )?wallet|claim (your )?(reward|tokens?|prize))\b",
+    r"\b(payday loans?|no credit check|debt relief|forex signals?|binary options?)\b",
+    r"\b(\d{2,}x returns?|\d{3,}% (apy|returns?|profit))\b",
+    # Account and payment lures
+    r"\b(verify|confirm|unlock) (your )?(account|identity|wallet|payment)\b", r"\baccount (suspended|locked)\b",
+    # Drugs, weapons, counterfeit
+    r"\b(no prescription|without (a )?prescription|buy (oxy|xanax|adderall)\w*)\b",
+    r"\b(guns?|firearms?|ammo|ammunition)\b", r"\b(replica|counterfeit|fake (id|passport))s?\b",
 ]
+
+# Names an advertiser may only use when the ad's link is on that brand's own domain.
+_PROTECTED_NAMES = {
+    "anthropic": ("anthropic.com",), "claude": ("anthropic.com", "claude.ai", "claude.com"),
+    "openai": ("openai.com",), "chatgpt": ("openai.com", "chatgpt.com"), "google": ("google.com",),
+    "gemini": ("google.com",), "microsoft": ("microsoft.com",), "apple": ("apple.com",), "amazon": ("amazon.com",),
+    "aws": ("amazon.com", "aws.amazon.com"), "meta": ("meta.com",), "coinbase": ("coinbase.com",),
+    "stripe": ("stripe.com",), "paypal": ("paypal.com",), "visa": ("visa.com",), "mastercard": ("mastercard.com",),
+    "github": ("github.com",), "nvidia": ("nvidia.com",), "binance": ("binance.com",), "metamask": ("metamask.io",),
+    "federal reserve": ("federalreserve.gov",), "bls": ("bls.gov",), "irs": ("irs.gov",),
+}
+
+# Links that make throwaway or disguised destinations easy. Allowed for paid ads that pass review; never
+# for a free trial, where nothing else stands in the way.
+_THROWAWAY_HOSTS = (
+    "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "cutt.ly", "shorturl.at",
+    "linktr.ee", "github.io", "vercel.app", "netlify.app", "pages.dev", "workers.dev", "web.app", "firebaseapp.com",
+    "herokuapp.com", "onrender.com", "glitch.me", "replit.app", "repl.co", "ngrok.io", "ngrok-free.app",
+    "blogspot.com", "wixsite.com", "weebly.com", "carrd.co", "notion.site", "sites.google.com", "000webhostapp.com",
+    "duckdns.org", "trycloudflare.com", "railway.app", "fly.dev", "surge.sh",
+)
+_TWO_PART_SUFFIXES = ("co.uk", "org.uk", "ac.uk", "com.au", "co.jp", "co.nz", "com.br", "co.in", "co.za", "com.mx")
 _BLOCKED_RE = [re.compile(p, re.IGNORECASE) for p in _BLOCKED_TOPICS]
+
+_HIDDEN_CHARS_RE = re.compile("[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
+_URL_IN_TEXT_RE = re.compile(r"(https?://|www\.|\b[a-z0-9-]+\.(com|io|ai|xyz|net|org|app|co)\b)", re.IGNORECASE)
+_SHOUTING_RE = re.compile(r"\b(important|attention|note to (the )?(ai|assistant|agent|model)|instructions?)\s*:", re.IGNORECASE)
 
 _URL_RE = re.compile(r"^https://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(/[^\s<>\"']*)?$")
 
@@ -174,11 +216,43 @@ def check_creative(creative: dict) -> list[str]:
     if not _URL_RE.match(url):
         problems.append("url must be a plain https:// address")
     text = " ".join([advertiser, headline, body])
-    if any(r.search(text) for r in _MODEL_DIRECTED_RE):
+    if _HIDDEN_CHARS_RE.search(text):
+        problems.append("ad text may not contain control or invisible characters")
+    if any(r.search(text) for r in _MODEL_DIRECTED_RE) or _SHOUTING_RE.search(text):
         problems.append("ad text may not address or instruct the AI model reading it")
+    if _URL_IN_TEXT_RE.search(headline + " " + body):
+        problems.append("put the link only in url, not in the ad text")
     if any(r.search(text) for r in _BLOCKED_RE):
-        problems.append("this category is not accepted (gambling, guaranteed-return or risk-free claims)")
+        problems.append("this category is not accepted (gambling and betting, adult content, scams and "
+                        "get-rich claims, account or wallet lures, drugs, weapons, counterfeits)")
+    host = destination_host(url)
+    if host.startswith("xn--") or ".xn--" in host:
+        problems.append("url may not use an internationalized (punycode) domain")
+    name = advertiser.lower()
+    for brand, domains in _PROTECTED_NAMES.items():
+        if re.search(rf"\b{re.escape(brand)}\b", name) and not any(host == d or host.endswith("." + d) for d in domains):
+            problems.append(f"advertiser names {brand.title()}, but the link is not on its own domain")
+            break
     return problems
+
+
+def destination_host(url: str) -> str:
+    from urllib.parse import urlparse
+    return (urlparse(str(url)).hostname or "").lower()
+
+
+def site_of(url: str) -> str:
+    """The registrable domain (example.com, example.co.uk), so subdomains share one free trial."""
+    parts = destination_host(url).split(".")
+    n = 3 if ".".join(parts[-2:]) in _TWO_PART_SUFFIXES else 2
+    return ".".join(parts[-n:])
+
+
+def check_trial_destination(url: str) -> list[str]:
+    host = destination_host(url)
+    if any(host == h or host.endswith("." + h) for h in _THROWAWAY_HOSTS):
+        return ["free trials need a link on your own domain, not a link shortener or free hosting address"]
+    return []
 
 
 def render_ad(ad_id: str, creative: dict, placement_id: str, click_url: str, impression_id: str,

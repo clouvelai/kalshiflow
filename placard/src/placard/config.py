@@ -52,6 +52,12 @@ class Settings:
     # served at /.well-known/mcp-registry-auth. Only the public key; the private key never reaches the server.
     mcp_registry_auth: str = field(default_factory=lambda: _env("PLACARD_MCP_REGISTRY_AUTH", ""))
 
+    # Kill switch: comma-separated booking ids or destination domains that must never serve or book again.
+    # Set in Railway and redeploy to pull an ad within minutes. PLACARD_TRIALS_OPEN=false stops new free trials.
+    blocked: frozenset = field(default_factory=lambda: frozenset(
+        x.strip().lower() for x in _env("PLACARD_BLOCKED", "").split(",") if x.strip()))
+    trials_open: bool = field(default_factory=lambda: _env("PLACARD_TRIALS_OPEN", "true").lower() != "false")
+
     @property
     def payments_enabled(self) -> bool:
         return bool(self.x402_pay_to or self.invoice_email)

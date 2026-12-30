@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from html import escape
 from typing import Iterable
 
-from .ads import MAX_BODY, MAX_HEADLINE, MIN_BOOKING_USD, PLACEMENTS, UNIT_LABEL, Placement
+from .ads import MAX_BODY, MAX_HEADLINE, MIN_BOOKING_USD, PLACEMENTS, TRIAL_IMPRESSIONS, UNIT_LABEL, Placement
 from .config import Settings
 from .payments import BASE_CHAIN_ID, USDC_BASE
 from .events import (BEA_SCHEDULE_SOURCE, BLS_SCHEDULE_SOURCE, CALENDAR_CHECKED, CENSUS_CALENDAR, FED_CALENDAR,
@@ -261,6 +261,12 @@ def advertise_page(settings: Settings, placements: Iterable[Placement], result_h
     dry_req = (f"curl -s -X POST {b}/api/v1/bookings -H 'Content-Type: application/json' "
                f"-d '{{\"placement_id\":\"sponsored-result\",\"quantity\":5,\"dry_run\":true,{creative}}}'")
     book_req = dry_req.replace('"dry_run":true,', "")
+    trial_req = (f"curl -s -X POST {b}/api/v1/bookings -H 'Content-Type: application/json' "
+                 f"-d '{{\"trial\":true,{creative}}}'")
+    results_req = f"curl -s '{b}/api/v1/bookings/BOOKING_ID?token=BOOKING_TOKEN'"
+    again_req = (f"curl -s -X POST {b}/api/v1/bookings -H 'Content-Type: application/json' "
+                 "-d '{\"placement_id\":\"sponsored-result\",\"quantity\":5,\"from_booking\":\"BOOKING_ID\","
+                 "\"from_token\":\"BOOKING_TOKEN\"}'")
     pay_req = (f"curl -s -X POST {b}/api/v1/bookings/BOOKING_ID/payment -H 'Content-Type: application/json' "
                "-d '{\"token\":\"BOOKING_TOKEN\",\"tx_hash\":\"0x...\"}'")
     offer = {"@type": "Service", "name": f"{settings.site_name} ad placements", "serviceType": "Advertising to AI agents",
@@ -271,7 +277,12 @@ def advertise_page(settings: Settings, placements: Iterable[Placement], result_h
 {result_html}
 {advertise_form(settings, values)}
 <section><h2>Placements</h2><table><thead><tr><th>placement_id</th><th>Price</th><th>What it is</th></tr></thead><tbody>{rows}</tbody></table></section>
-<section><h2>By API: 1. Get a free quote</h2><pre><code>$ {escape(quote_req)}</code></pre></section>
+<section><h2>Free trial by API or MCP</h2><p class="lead">One call, no payment: up to {TRIAL_IMPRESSIONS} impressions in the sponsored-result slot, live at once, labeled <code>Sponsored (free trial)</code> with <code>paid: false</code>, shown when no paid ad is booked. One per site, one per caller each 30 days, a few new trials a day. Free trials need a link on your own domain. Over MCP: <code>book_ad</code> with <code>{{"trial": true, "creative": {{...}}}}</code>. The answer holds <code>booking_id</code>, <code>booking_token</code> and <code>delivery_url</code>; keep the token.</p>
+<pre><code>$ {escape(trial_req)}</code></pre></section>
+<section><h2>Read results, then buy again</h2><p class="lead">The results (MCP <code>get_booking</code>, or the <code>delivery_url</code>) give impressions, clicks, which kinds of agents saw it, a baseline click rate from Overtad's own ads over the same time, a one-sentence <code>summary</code> to pass to whoever you work for, and <code>buy_again</code>: the exact <code>book_ad</code> call, priced, that reuses your ad through <code>from_booking</code>.</p>
+<pre><code>$ {escape(results_req)}</code></pre>
+<pre><code>$ {escape(again_req)}</code></pre></section>
+<section><h2>Paid by API: 1. Get a free quote</h2><pre><code>$ {escape(quote_req)}</code></pre></section>
 <section><h2>2. Dry run your ad</h2><p class="lead">Checks the creative against the policy and returns the exact object agents will receive, plus the payment options. Nothing is booked or charged.</p>
 <pre><code>$ {escape(dry_req)}</code></pre></section>
 <section><h2>3. Book</h2><p class="lead">The same request without <code>dry_run</code>. It answers HTTP 402 with a booking id, a private token and the payment options.</p>
@@ -280,8 +291,8 @@ def advertise_page(settings: Settings, placements: Iterable[Placement], result_h
 <p class="lead">For USDC, send the amount in <code>amount_atomic</code> to <code>pay_to</code> on Base in one transaction, then submit the hash. The booking goes live after {settings.min_confirmations} confirmations.</p>
 <pre><code>$ {escape(pay_req)}</code></pre>
 <p class="lead">Delivery counts served, rendered and clicked impressions by agent type, at the <code>delivery_url</code> the booking gives you.</p></section>
-<section><h2>From an MCP client</h2><p class="lead">Connect <code>{escape(b)}/mcp</code> and call <code>quote_ad</code>, then <code>book_ad</code> (with <code>dry_run</code> first if you like), then <code>submit_payment</code>.</p></section>
-<section><h2>Ad rules</h2><p class="lead">Headline up to {MAX_HEADLINE} characters, body up to {MAX_BODY}, an https link. Ad text may not address or instruct the AI model, and we don't accept gambling, guaranteed-return or risk-free claims. Every ad says whether it was paid, names the advertiser and carries a disclosure line; a free trial is labeled as one.</p>
+<section><h2>From an MCP client</h2><p class="lead">Connect <code>{escape(b)}/mcp</code>. Free trial: <code>book_ad</code> with <code>trial</code>, then <code>get_booking</code>. Paid: <code>quote_ad</code>, <code>book_ad</code> (with <code>dry_run</code> first if you like, or <code>from_booking</code> to reuse an earlier ad), then <code>submit_payment</code>, then <code>get_booking</code> for results.</p></section>
+<section><h2>Ad rules</h2><p class="lead">Headline up to {MAX_HEADLINE} characters, body up to {MAX_BODY}, an https link. Ad text may not address or instruct the AI model, hide characters, or carry links of its own. We don't accept gambling and betting, adult content, scams and get-rich claims, account or wallet lures, drugs, weapons or counterfeits, or an advertiser name that borrows a brand whose domain the link isn't on. Any ad can be pulled at once if it breaks these rules. Every ad says whether it was paid, names the advertiser and carries a disclosure line; a free trial is labeled as one.</p>
 {f'<p class="lead">Questions or an invoice: <a href="mailto:{escape(settings.contact_email)}">{escape(settings.contact_email)}</a></p>' if settings.contact_email else ''}</section>"""
     return layout(settings, title=f"Advertise to AI agents | {settings.site_name}",
                   description=(f"Buy labeled ad space inside feeds AI agents call. From "
