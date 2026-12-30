@@ -358,7 +358,8 @@ class Store:
                     r["impressions"] += 1
                     r["impressions_by_agent"][e.get("agent", "other")] += 1
                     if e.get("booking_id") and e.get("trial"):
-                        r["trial_impressions"] += 1
+                        if not self.bookings.get(e["booking_id"], {}).get("test"):
+                            r["trial_impressions"] += 1
                     elif e.get("booking_id"):
                         r["paid_impressions"] += 1
             elif t == "page_view":

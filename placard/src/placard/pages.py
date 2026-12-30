@@ -213,7 +213,7 @@ def home(settings: Settings, stats: dict, upcoming: list[Event], placements: Ite
 </div>
 <pre><code>$ {escape(sample_req)}
 {escape(sample_res)}</code></pre></section>
-<section id="rates"><h2>Rates</h2><p class="lead">Minimum booking {_money(MIN_BOOKING_USD)}. Prices move as the network learns; the live card is always at <a href="/.well-known/agent-ads.json">/.well-known/agent-ads.json</a>.</p>
+<section id="rates"><h2>Rates</h2><p class="lead">Minimum booking {_money(MIN_BOOKING_USD)}, after a free trial of 200 impressions. Prices move as the network learns; the live card is always at <a href="/.well-known/agent-ads.json">/.well-known/agent-ads.json</a>.</p>
 <table><thead><tr><th>Placement</th><th>Audience</th><th>Price</th><th>What it is</th></tr></thead><tbody>{rows}</tbody></table></section>
 <section id="events"><h2>Upcoming in the events feed</h2>
 <table><thead><tr><th>Date</th><th>Event</th><th>Time</th></tr></thead><tbody>{_event_rows(upcoming)}</tbody></table>
@@ -267,7 +267,7 @@ def advertise_page(settings: Settings, placements: Iterable[Placement], result_h
              "provider": {"@id": f"{b}/#org"}, "url": f"{b}/advertise"}
     body = f"""
 <div class="hero"><h1>Put your product in front of AI agents.</h1>
-<p>Buy a labeled spot in feeds agents call, by API or MCP tool. Minimum {_money(MIN_BOOKING_USD)}. You can price it, check your ad and see exactly what agents receive before you pay anything.</p></div>
+<p>Buy a labeled spot in feeds agents call, by API or MCP tool. Start with a free trial of 200 impressions, then paid ads from {_money(MIN_BOOKING_USD)}. You can price it, check your ad and see exactly what agents receive before you pay anything.</p></div>
 {result_html}
 {advertise_form(settings, values)}
 <section><h2>Placements</h2><table><thead><tr><th>placement_id</th><th>Price</th><th>What it is</th></tr></thead><tbody>{rows}</tbody></table></section>
@@ -281,7 +281,7 @@ def advertise_page(settings: Settings, placements: Iterable[Placement], result_h
 <pre><code>$ {escape(pay_req)}</code></pre>
 <p class="lead">Delivery counts served, rendered and clicked impressions by agent type, at the <code>delivery_url</code> the booking gives you.</p></section>
 <section><h2>From an MCP client</h2><p class="lead">Connect <code>{escape(b)}/mcp</code> and call <code>quote_ad</code>, then <code>book_ad</code> (with <code>dry_run</code> first if you like), then <code>submit_payment</code>.</p></section>
-<section><h2>Ad rules</h2><p class="lead">Headline up to {MAX_HEADLINE} characters, body up to {MAX_BODY}, an https link. Ad text may not address or instruct the AI model, and we don't accept gambling, guaranteed-return or risk-free claims. Every ad is marked paid, names the advertiser and carries a disclosure line.</p>
+<section><h2>Ad rules</h2><p class="lead">Headline up to {MAX_HEADLINE} characters, body up to {MAX_BODY}, an https link. Ad text may not address or instruct the AI model, and we don't accept gambling, guaranteed-return or risk-free claims. Every ad says whether it was paid, names the advertiser and carries a disclosure line; a free trial is labeled as one.</p>
 {f'<p class="lead">Questions or an invoice: <a href="mailto:{escape(settings.contact_email)}">{escape(settings.contact_email)}</a></p>' if settings.contact_email else ''}</section>"""
     return layout(settings, title=f"Advertise to AI agents | {settings.site_name}",
                   description=(f"Buy labeled ad space inside feeds AI agents call. From "

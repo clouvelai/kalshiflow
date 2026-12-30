@@ -66,3 +66,10 @@ def test_trial_over_mcp_and_from_the_web_form():
                                       "url": "https://web.example.org"})
     assert page.status_code == 200 and "free trial is live" in page.text
     assert "free_trial" in c.get("/.well-known/agent-ads.json").json()
+
+
+def test_own_site_trial_impressions_are_not_counted():
+    c, store = make()
+    c.post("/api/v1/bookings", json={"trial": True, "creative": {**AD, "url": "https://overtad.com/advertise"}})
+    assert c.get("/api/v1/events").json()["sponsored"]["trial"] is True
+    assert store.public_daily(1)[0]["trial_impressions"] == 0
