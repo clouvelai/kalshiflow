@@ -24,7 +24,7 @@ from .config import Settings, load_settings
 from .store import Store
 
 API = "/api/v1"
-VERSION = "0.7.0"  # bump on each release; /health reports it with the deployed commit
+VERSION = "0.7.1"  # bump on each release; /health reports it with the deployed commit
 
 
 def _key(request: Request) -> str:
