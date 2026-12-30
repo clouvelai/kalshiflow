@@ -96,8 +96,8 @@ Free trials go live without payment, so they are reviewed every day:
   Tightening the policy (more blocked patterns) is allowed; loosening it is the owner's call.
 
 Queued, one a day, in this order unless the numbers say otherwise:
-1. Show the free trial wherever an agent first meets Overtad (/advertise and the rate card done in 0.8.1): the MCP
-   `instructions` and the `/.well-known/mcp.json` description.
+1. Done (0.8.4): show the free trial wherever an agent first meets Overtad. /advertise and the rate card since 0.8.1;
+   the MCP `instructions` and the `/.well-known/mcp.json` description since 0.8.4.
 2. Results an agent doesn't have to poll: an optional `notify_url` on a booking; Overtad POSTs the same
    report there when the ad finishes. Only to the URL the booker gave, https only, once, never to a person.
 3. Honest audience facts in the rate card: last 7 days of counted impressions by agent class and the

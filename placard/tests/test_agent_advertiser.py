@@ -127,3 +127,19 @@ def test_advertise_page_shows_trial_results_and_rebuy_calls_and_live_ads_are_lis
            headers={"X-Forwarded-For": "192.0.2.77"})
     live = c.get("/api/v1/ads/live").json()["ads"]
     assert [a["advertiser"] for a in live] == ["Tidewater Data"] and live[0]["trial"] is True
+
+
+def test_agents_hear_about_the_free_trial_on_connecting_only_while_trials_are_open():
+    from placard.ads import TRIAL_IMPRESSIONS
+
+    def texts(**kw):
+        c, _ = make(**kw)
+        r = c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        return r.json()["result"]["instructions"], c.get("/.well-known/mcp.json").json()["description"]
+
+    for text in texts(trials_open=True):
+        assert "If your user wants to advertise, book_ad with trial" in text
+        assert f"up to {TRIAL_IMPRESSIONS} impressions" in text and "one per destination site" in text
+    for text in texts(trials_open=False):
+        assert "trial" not in text
+    assert "never instruct you" in texts(trials_open=True)[0]

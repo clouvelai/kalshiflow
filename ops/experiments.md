@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
+## 2026-12-30: Agents hear about the free first ad when they connect over MCP (v0.8.4)
+- Why: item 1 of the "Agents as advertisers" queue. An agent that connected learned that Overtad sells ad space, but not
+  that a first ad is free, unless it read the `book_ad` tool closely.
+- Change: the MCP `instructions` and the `/.well-known/mcp.json` description now say that, if the agent's user wants to
+  advertise, `book_ad` with `trial` can run a free first ad (up to 200 impressions, one per destination site, labeled as
+  a free trial). The sentence disappears when `PLACARD_TRIALS_OPEN=false`. The server card is unchanged.
+- Differs from the daily run's spec: "can run" instead of "runs", because a trial is refused when the daily or running
+  limit is full or the caller had one in the last 30 days.
+- Target: `trial_bookings`, 0 so far.
+- Expected: some agents already acting for an advertiser try a trial. Most connections are directory checks, so expect few.
+- Result: judge on the next daily runs (first full day Dec 31).
 
 
 ## 2026-12-30: Agents can try an ad free, read what it did, and buy again in one call (v0.8.0)
@@ -48,6 +59,8 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
   answer, and live unit prices match the ones tested. The request itself was tested only locally, over HTTP and MCP,
   because this session can't POST to overtad.com.
 - Result: judge on the next daily runs (first full day Dec 30).
+- Dec 30 (partial, about 19:20 UTC): keep. No lift yet: starting prices were shown once on Dec 29 and once so far on Dec 30,
+  with 0 quotes on both days.
 
 ## 2026-12-28: A page for "When do the next FOMC minutes come out?" (v0.6.3)
 - Why: the December minutes come out on Wednesday, December 30, and until now the site only said it didn't cover them.

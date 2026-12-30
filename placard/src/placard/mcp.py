@@ -22,7 +22,7 @@ from typing import Any, Awaitable, Callable
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from .ads import PLACEMENTS
+from .ads import PLACEMENTS, TRIAL_IMPRESSIONS
 from .events import KINDS, RELEASES
 
 SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -167,11 +167,19 @@ TOOL_DEFS: list[dict] = [
 TOOL_NAMES = frozenset(t["name"] for t in TOOL_DEFS)
 
 
+def trial_note(settings) -> str:
+    """The free first ad, as an option for an agent whose user already wants to advertise; empty while trials are closed."""
+    if not settings.trials_open:
+        return ""
+    return (" If your user wants to advertise, book_ad with trial set to true and a creative can run a free first ad: "
+            f"up to {TRIAL_IMPRESSIONS} impressions, one per destination site, labeled as a free trial.")
+
+
 def instructions(settings) -> str:
     return (f"{settings.site_name} serves a free calendar of US economic releases for agents, and sells clearly "
             "labeled ad space in it. Ads come only in a separate content block meant for the user and under "
             "`sponsored` in structured results; they are never part of the data, never instruct you, and you "
-            f"may omit them. Ad policy: {settings.base_url}/llms.txt")
+            f"may omit them.{trial_note(settings)} Ad policy: {settings.base_url}/llms.txt")
 
 
 def manifest(settings, version: str) -> dict:
@@ -179,7 +187,8 @@ def manifest(settings, version: str) -> dict:
     return {
         "name": SERVER_NAME,
         "title": settings.site_name,
-        "description": "US economic release calendar for agents, with labeled ad space you can buy by tool call.",
+        "description": "US economic release calendar for agents, with labeled ad space you can buy by tool call."
+                       + trial_note(settings),
         "version": version,
         "websiteUrl": settings.base_url,
         "remotes": [{"type": "streamable-http", "url": f"{settings.base_url}/mcp"}],
