@@ -183,6 +183,13 @@ class Store:
             return
         self._record({"type": "not_found", "ts": _now(), "path": path[:120], "agent": cls})
 
+    def record_publisher_interest(self, entry: dict, user_agent: str = "") -> None:
+        """A server owner asked to hear about showing Overtad ads. The contact stays private (admin only)."""
+        self._record({"type": "publisher_interest", "ts": _now(), **entry, "agent": agent_class(user_agent)})
+
+    def publisher_interest(self) -> list[dict]:
+        return [e for e in self.events if e["type"] == "publisher_interest"]
+
     def create_booking(self, quote: dict, creative: dict, contact: str, channel: str = "api") -> dict:
         booking = {
             "id": "bk_" + secrets.token_hex(6),
@@ -299,6 +306,7 @@ class Store:
             "activations": 0, "revenue_usd": 0.0, "page_views": 0, "views_by_agent": Counter(),
             "views_by_path": Counter(), "clicks_by_agent": Counter(), "impressions_by_agent": Counter(),
             "failed": Counter(), "not_found": Counter(), "mcp_requests": 0, "quotes_by_channel": Counter(),
+            "publisher_interest": 0, "publisher_page_views": 0, "publisher_test_ads": 0,
             "mcp_calls": Counter(),
         })
         for e in self.events:
@@ -312,6 +320,8 @@ class Store:
                 if endpoint.startswith("mcp"):
                     r["mcp_requests"] += 1
                     r["mcp_calls"][endpoint.removeprefix("mcp:")] += 1
+                if endpoint == "publisher-test-ad":
+                    r["publisher_test_ads"] += 1
             elif t == "impression":
                 if e.get("duplicate"):
                     r["duplicates"] += 1
@@ -324,6 +334,8 @@ class Store:
                 r["page_views"] += 1
                 r["views_by_agent"][e["agent"]] += 1
                 r["views_by_path"][e["path"]] += 1
+                if e["path"] == "/publishers":
+                    r["publisher_page_views"] += 1
             elif t == "rendered":
                 r["rendered"] += 1
             elif t == "click":
@@ -334,6 +346,8 @@ class Store:
                 r["quotes_by_channel"][e.get("channel", "api")] += 1
             elif t == "attempt_failed":
                 r["failed"][f"{e.get('step')}: {e.get('reason')}"] += 1
+            elif t == "publisher_interest":
+                r["publisher_interest"] += 1
             elif t == "not_found":
                 r["not_found"][e["path"]] += 1
             elif t == "booking_created":
@@ -362,6 +376,10 @@ class Store:
                 "browser_clicks": r["clicks_by_agent"].get("browser", 0),
                 "impressions_by_agent": dict(r["impressions_by_agent"]),
                 "mcp_requests": r["mcp_requests"],
+                # Server owners: views of /publishers, test ads fetched, and interest left (counts only).
+                "publisher_page_views": r["publisher_page_views"],
+                "publisher_test_ads": r["publisher_test_ads"],
+                "publisher_interest": r["publisher_interest"],
                 # Which tools were called; "initialize" is a client connecting, which directory checks do too.
                 "mcp_calls": dict(r["mcp_calls"].most_common(15)),
                 "quotes_by_channel": dict(r["quotes_by_channel"]),

@@ -225,7 +225,7 @@ def house_ads(site_name: str, base_url: str, multiplier: float = 1.0) -> list[di
             "id": "house-spec",
             "advertiser": site_name,
             "headline": "Sell ad space in your own MCP server or API",
-            "body": "Open rate-card format, labeled ads, delivery reports. Read the spec.",
-            "url": f"{base_url}/#spec",
+            "body": "Try a free test ad in the exact format agents receive, and tell us if you'd want paid ones.",
+            "url": f"{base_url}/publishers",
         },
     ]

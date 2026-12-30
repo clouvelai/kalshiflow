@@ -18,12 +18,12 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from . import ads, events, latest, mcp, pages, payments, rfh_site
+from . import ads, events, latest, mcp, pages, payments, publishers, rfh_site
 from .config import Settings, load_settings
 from .store import Store
 
 API = "/api/v1"
-VERSION = "0.6.4"  # bump on each release; /health reports it with the deployed commit
+VERSION = "0.7.0"  # bump on each release; /health reports it with the deployed commit
 
 
 def _key(request: Request) -> str:
@@ -45,7 +45,7 @@ def _now_et() -> datetime:
 
 _TRACKED_PREFIXES = ("/events", "/releases/", "/llms", "/.well-known/", "/rfh", "/feed.json", "/sitemap.xml",
                      "/robots.txt", "/openapi.json", "/advertise", "/mcp", "/calendar.ics", "/this-week",
-                     "/fomc-minutes")
+                     "/fomc-minutes", "/publishers")
 
 
 class PageViewMiddleware:
@@ -486,6 +486,46 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         status, out = await do_pay(f.get("booking_id", ""), f.get("token", ""), f.get("tx_hash", ""))
         return HTMLResponse(pages.advertise_paid(settings, status, out), status_code=200 if status == 200 else 400)
 
+    async def publishers_page(request: Request) -> Response:
+        return HTMLResponse(pages.publishers_page(settings))
+
+    async def publishers_submit(request: Request) -> Response:
+        f = await _form(request)
+        entry, problems = publishers.check_interest(f)
+        if not problems:
+            store.record_publisher_interest(entry, _ua(request))
+        keep = {k: entry[k] for k in ("server_url", "email", "volume", "note")} if problems else {}
+        return HTMLResponse(pages.publishers_page(settings, pages.publishers_result(problems), keep),
+                            status_code=400 if problems else 200)
+
+    async def test_ad(request: Request) -> Response:
+        placement = request.query_params.get("placement", "sponsored-result")
+        if placement not in ads.PLACEMENTS:
+            return JSONResponse({"error": f"placement must be one of {list(ads.PLACEMENTS)}"}, status_code=400)
+        store.record_request("publisher-test-ad", _key(request), _ua(request))
+        h = next(x for x in house if x["id"] == "house-spec")
+        ad = ads.render_ad(h["id"], h, placement, f"{settings.base_url}/r/{h['id']}", "im_TEST",
+                           settings.base_url, house=True)
+        return JSONResponse({"test": True, "sponsored": ad,
+                             "mcp_content_block": {"type": "text", "text": f"[{ad['label']} · {ad['advertiser']}] "
+                                                   f"{ad['headline']}. {ad['url']}\n{ad['disclosure']}",
+                                                   "annotations": {"audience": ["user"], "priority": 0.1}},
+                             "note": "A test ad from Overtad itself: never billed and never counted as paid. "
+                                     "Overtad does not pay publishers yet.",
+                             "guide": f"{settings.base_url}/publishers"})
+
+    def _icon(data: bytes | str, media: str) -> Response:
+        return _cached(Response(data, media_type=media), 86400)
+
+    async def favicon_ico(request: Request) -> Response:
+        return _icon(publishers.ICON_32, "image/png")
+
+    async def favicon_svg(request: Request) -> Response:
+        return _icon(publishers.ICON_SVG, "image/svg+xml")
+
+    async def touch_icon(request: Request) -> Response:
+        return _icon(publishers.ICON_180, "image/png")
+
     async def calendar(request: Request) -> Response:
         kind = request.query_params.get("kind") or None
         if kind and kind not in events.KINDS:
@@ -525,6 +565,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
             "bookings": [
                 {k: v for k, v in b.items() if k not in ("token", "contact")} for b in store.bookings.values()
             ],
+            "publisher_interest": store.publisher_interest(),
         })
 
     async def admin_activate(request: Request) -> Response:
@@ -576,6 +617,13 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         Route("/advertise", advertise_submit, methods=["POST"]),
         Route("/advertise/pay", advertise_pay, methods=["POST"]),
         Route("/calendar.ics", calendar),
+        Route("/publishers", publishers_page),
+        Route("/publishers", publishers_submit, methods=["POST"]),
+        Route(f"{API}/ads/test", test_ad),
+        Route("/favicon.ico", favicon_ico),
+        Route("/favicon.svg", favicon_svg),
+        Route("/apple-touch-icon.png", touch_icon),
+        Route("/apple-touch-icon-precomposed.png", touch_icon),
         *rfh_site.routes(settings, rfh_provider),
     ]
     middleware = [Middleware(PageViewMiddleware, store=store),

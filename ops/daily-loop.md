@@ -37,17 +37,39 @@ Compare the last full day with the day before and with the 7-day average from ea
 Counts reset on each deploy unless the service has a volume (see "Owner setup"); when a day looks
 like a reset, compare snapshot totals instead of daily rows, and say so in the log.
 
-## Plan milestones to check (from the Dec 24 profit plan)
+## Growth without the owner (from Dec 30)
+
+The owner asked (Dec 30) that Overtad grow without him doing marketing. Every daily change now aims at one
+of two inbound routes, never at more calendar pages unless the calendar runs out:
+
+1. **Advertisers find and buy on their own:** `/advertise` (quote, preview, book, pay), the `quote_ad` tool,
+   the house ad inside every feed response, and pages that answer what buyers search for ("advertise to
+   AI agents", "ads in MCP tool results").
+2. **MCP server owners find and try our labeled ads on their own:** `/publishers` (free test ad at
+   `/api/v1/ads/test`, interest form), the `house-spec` house ad, and pages that answer "monetize an MCP
+   server". The interest form replaces the emailed demand test. Nothing may promise a revenue share,
+   payout or terms until the owner agrees them.
+
+Discovery comes from the official MCP Registry listing (directories such as Glama copy it on their own);
+keep `/mcp`, its server card and the AI catalog correct, and fix any discovery file directories ask for
+(see `not_found`), as long as it claims nothing untrue.
+
+Closed routes, not to plan around: cold or promotional email or messages, public posts (Show HN, social),
+listings, pull requests or accounts on other sites, paid listings or ads, new terms. If one of these is
+clearly the best next move, name it once in the report with what it would gain.
+
+## Plan milestones to check (revised Dec 30)
 
 Report where each stands in the daily note, and flag a miss on its date.
 
-| By | Milestone | Change course if |
-| --- | --- | --- |
-| 2026-12-31 | Listed in the MCP registry; first 3 advertiser emails sent (owner's sends) | n/a |
-| 2027-01-15 | 50 MCP tool calls a day (`mcp_calls` without `initialize`) | under 10 a day two weeks after listing |
-| 2027-01-31 | First paying advertiser; 5 to 10 MCP server owners asked whether they'd serve labeled ads (owner's yes to ask) | 0 paid after 20 contacts; fewer than 2 owners interested means drop the network |
-| 2027-03-31 | Only if the demand test passed: publisher kit built, 10 outside publishers, first payouts | fewer than 3 join after 30 asked |
-| 2027-06-30 | $1,000 a month revenue | below that: keep Overtad as a low-cost showcase |
+| By | Milestone | Measure | Change course if |
+| --- | --- | --- | --- |
+| 2027-01-15 | 50 MCP tool calls a day | `mcp_calls` without `initialize`, 7-day average | under 15 a day |
+| 2027-01-31 | Inbound interest from either side | `quotes` (real, not `starting prices shown`) plus `publisher_interest`, total since Dec 30 | 0 means neither side finds us; say so plainly |
+| 2027-01-31 | 3 server owners asked to hear about ads | `publisher_interest` total | fewer than 3: drop the network idea and keep sponsorships only |
+| 2027-02-28 | First paying advertiser | `activations` | none |
+| 2027-02-28 | **Stop test** | revenue since launch, `publisher_interest` | if revenue is $0 and fewer than 3 owners have left interest, recommend to the owner that Overtad stops new work and stays up as a low-cost showcase |
+| 2027-06-30 | $1,000 a month revenue | `revenue_usd`, 30 days | below that: keep Overtad as a low-cost showcase |
 
 ## 2. Judge yesterday's change
 
@@ -56,7 +78,7 @@ before and after, and the verdict: keep, revert or extend. Revert with a new com
 
 ## 3. Pick exactly one change
 
-Fix any snapshot `failures` first: they come before growth. Otherwise aim at the weakest stage:
+Fix any snapshot `failures` first: they come before growth. Otherwise aim at the weakest stage of the two routes in "Growth without the owner":
 
 | If | Then try one of |
 | --- | --- |
@@ -66,6 +88,9 @@ Fix any snapshot `failures` first: they come before growth. Otherwise aim at the
 | Fill above 80% | Raise base prices in `ads.py` by at most 20% |
 | Quotes but no bookings | Simplify the booking response, docs or examples |
 | Calendar runs out within 60 days | Add the next official release dates, read from the Federal Reserve and BLS pages, with sources |
+| Advertise views but no quotes | Make `/advertise` answer a buyer's first question sooner; clearer starting prices; fewer steps |
+| Publisher page views but no test ads or interest | Make `/publishers` show the ad and the one-call test sooner; a sourced explainer for server owners |
+| Nobody reaches `/advertise` or `/publishers` | A sourced answer page for a buyer or server-owner question; sharper house-ad copy pointing there |
 
 Allowed without asking: site copy and page structure, new sourced content pages, `llms.txt`,
 structured data, house-ad copy, base prices within 20% a day, feed fields that add data, bug fixes,

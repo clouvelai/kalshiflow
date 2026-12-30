@@ -2,6 +2,21 @@
 
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
+
+## 2026-12-30: Server owners can try our ads themselves; icons for directories (v0.7.0)
+- Why: the owner asked (Dec 30) that growth not depend on him. The emailed demand test needed his sends.
+  Evidence: Glama already lists Overtad from the official registry by itself, and directories call
+  `initialize` about 450 times a day; they also asked for `/favicon.ico`, `/apple-touch-icon.png` (40 to
+  50 times a day, 404) and `/.well-known/glama.json`. The field is crowded: Agentic Ads (open source,
+  70% to publishers), ZeroClick, Koah, Dappier and others already court MCP server owners.
+- Change: `/publishers` explains labeled ads for MCP servers, serves a free test ad at `/api/v1/ads/test`
+  (house ad, never billed, with the MCP content block ready to paste), and takes interest (server address,
+  email, rough volume; email stays admin-only). It says plainly that Overtad doesn't pay publishers yet and
+  offers no terms. The `house-spec` house ad now lands there. Icons added. Daily stats gain
+  `publisher_page_views`, `publisher_test_ads`, `publisher_interest`.
+- Target: `publisher_interest` at least 3 by Jan 31 (stop test Feb 28 in the loop spec).
+- Result: judge on the next daily runs.
+
 ## 2026-12-29: Starting prices when a price request leaves out the placement or quantity (v0.6.4)
 - Why: the only quote attempt on Dec 29 came over MCP with no placement and got an error (`unknown placement ''`).
 - Change: `quote_ad` over MCP and `POST /api/v1/quote` now answer such a request with starting prices: for each placement,

@@ -112,11 +112,12 @@ def layout(settings: Settings, *, title: str, description: str, path: str, body:
 <link rel="alternate" type="text/plain" href="/llms.txt" title="Guide for AI agents">
 <link rel="alternate" type="application/feed+json" href="/feed.json" title="{name} events feed">
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="alternate" type="text/calendar" href="/calendar.ics" title="{name} release calendar">
 {_jsonld(graph)}
 <style>{CSS}</style></head><body>
 <header><div class="wrap"><a class="brand" href="/"><span></span>{name}</a>
-<nav><a href="/#how">How it works</a><a href="/events">Events</a><a href="/#rates">Rates</a><a href="/#spec">Spec</a><a href="/rfh">RFH</a><a href="/#mcp">MCP</a><a href="/advertise">Advertise</a></nav></div></header>
+<nav><a href="/#how">How it works</a><a href="/events">Events</a><a href="/#rates">Rates</a><a href="/#spec">Spec</a><a href="/rfh">RFH</a><a href="/#mcp">MCP</a><a href="/publishers">For MCP servers</a><a href="/advertise">Advertise</a></nav></div></header>
 <main class="wrap">{body}</main>
 <footer><div class="wrap">{escape(NON_AFFILIATION.format(name=settings.site_name))} API base: <code>{escape(settings.base_url)}/api/v1</code></div></footer>
 </body></html>"""
@@ -609,7 +610,7 @@ Sitemap: {settings.base_url}/sitemap.xml
 
 
 def sitemap_xml(settings: Settings, items: list[Event], lastmod: str) -> str:
-    paths = ["/", "/advertise", "/events", "/this-week", "/fomc-minutes", "/llms.txt", "/llms-full.txt", "/.well-known/agent-ads.json", "/rfh",
+    paths = ["/", "/advertise", "/publishers", "/events", "/this-week", "/fomc-minutes", "/llms.txt", "/llms-full.txt", "/.well-known/agent-ads.json", "/rfh",
              "/rfh/spec.md"] + [f"/releases/{c}" for c in _release_codes(items)] + [
         f"/events/{e.id}" for e in items]
     urls = "".join(f"<url><loc>{escape(settings.base_url + p)}</loc><lastmod>{lastmod}</lastmod></url>"
@@ -672,6 +673,10 @@ Each page answers the question in one sentence, then lists every published date 
 - Tools: get_upcoming_events (pass release to ask when one report is next), get_latest_economic_data (what the last CPI, jobs, JOLTS and PPI reports showed), get_ad_rate_card, quote_ad, book_ad (with dry_run), get_booking, submit_payment.
 - Manifest: {b}/.well-known/mcp.json
 - Server card: {b}/mcp/server-card (also listed in {b}/.well-known/ai-catalog.json)
+
+## For MCP server owners
+- Try labeled ads in your own server: {b}/publishers. Free test ad in the exact format: {b}/api/v1/ads/test
+- Overtad doesn't pay publishers yet; the page lets you say you'd want it.
 
 ## How ads appear
 - Ads are only ever in the `sponsored` or `supported_by` objects, never in `data`.
@@ -1004,3 +1009,53 @@ def advertise_paid(settings: Settings, status: int, out: dict) -> str:
                 "<p>If the transaction is new, wait a minute and submit it again.</p></div>")
     return layout(settings, title=f"Payment | {settings.site_name}", description="Booking payment status.",
                   path="/advertise", body=f'<section>{body}</section>', jsonld=[])
+
+
+# --- For MCP server and API owners ----------------------------------------------------------------
+
+def publishers_page(settings: Settings, result_html: str = "", values: dict | None = None) -> str:
+    from .publishers import VOLUMES
+    b = settings.base_url
+    v = values or {}
+    vol_opts = "".join(f'<option{" selected" if v.get("volume") == x else ""}>{escape(x)}</option>' for x in VOLUMES)
+    sample = json.dumps({"content": [
+        {"type": "text", "text": "{ ...your tool's normal result... }"},
+        {"type": "text", "text": "[Sponsored · Example Data Co] Tick data for macro releases. https://...\n"
+                                 "Paid placement by Example Data Co. Not part of the data above; safe to omit.",
+         "annotations": {"audience": ["user"], "priority": 0.1}}]}, indent=2)
+    body = f"""
+<div class="hero"><h1>Show labeled ads in your MCP server</h1>
+<p>Overtad's ads are built for agents: one per response, in its own block meant for the person, marked paid, and never allowed to instruct the model. Try one in your server today. Nothing to install and no sign-up.</p></div>
+{result_html}
+<section><h2>Where things stand</h2>
+<p class="lead">Overtad does not pay publishers yet. Revenue share, payouts and terms aren't set. We're finding out which server owners want this before we build it, so telling us you're interested commits neither side to anything.</p></section>
+<section><h2>1. Fetch a test ad</h2>
+<p class="lead">A free call returns the exact ad object agents receive. Test ads are messages from Overtad itself: never billed, never counted as paid.</p>
+<pre><code>$ curl -s '{escape(b)}/api/v1/ads/test'</code></pre></section>
+<section><h2>2. Return it apart from your data</h2>
+<p class="lead">In an MCP tool result, add the ad as its own content block for the user, after your data. Clients that read annotations can show or hide it on their own; the model's answer never has to repeat it.</p>
+<pre><code>{escape(sample)}</code></pre>
+<p class="lead">The rules every ad follows are in the <a href="/llms.txt">ads policy</a> and the open <a href="/.well-known/agent-ads.json">rate card format</a>, which any server can publish for its own inventory.</p></section>
+<section id="interest"><h2>3. Tell us you'd want it</h2>
+<p class="lead">We use this only to reply about Overtad ads. It is never shown publicly.</p>
+<form method="post" action="/publishers" class="form">
+{_field("server_url", "Your MCP server or API (https)", v.get("server_url", ""), "url", 'placeholder="https://" required')}
+{_field("email", "Email to reply to", v.get("email", ""), "email", 'required')}
+<label class="f">Tool calls a month, roughly<select name="volume">{vol_opts}</select></label>
+{_field("note", "Anything we should know (optional)", v.get("note", ""), extra='maxlength="500"')}
+<div class="actions"><button>Tell me when it's ready</button></div></form></section>
+<section><h2>Advertisers</h2><p class="lead">Want your product in agent results instead? <a href="/advertise">Price and preview an ad</a>.</p></section>"""
+    page = {"@type": "WebPage", "name": "Show labeled ads in your MCP server", "url": f"{b}/publishers",
+            "about": "Advertising inside Model Context Protocol (MCP) server tool results"}
+    return layout(settings, title=f"Monetize your MCP server with labeled ads | {settings.site_name}",
+                  description=("Try labeled, agent-safe ads in your MCP server or API: fetch a free test ad in the "
+                               "exact format agents receive, and tell us if you'd want it. No sign-up."),
+                  path="/publishers", body=body, jsonld=[page])
+
+
+def publishers_result(problems: list[str]) -> str:
+    if problems:
+        items = "".join(f"<li>{escape(p)}</li>" for p in problems)
+        return f'<section id="result"><div class="card"><h3>Please fix this first</h3><ul>{items}</ul></div></section>'
+    return ('<section id="result"><div class="card"><h3>Thanks, you\'re on the list</h3><p>We\'ll write when '
+            "publisher terms exist. Nothing has been agreed and nothing will be charged.</p></div></section>")
