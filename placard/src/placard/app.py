@@ -25,7 +25,7 @@ from .config import Settings, load_settings
 from .store import Store
 
 API = "/api/v1"
-VERSION = "0.8.2"  # bump on each release; /health reports it with the deployed commit
+VERSION = "0.8.3"  # bump on each release; /health reports it with the deployed commit
 
 
 import contextvars
