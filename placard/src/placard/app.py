@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import os
 import random
 from datetime import datetime, timezone
@@ -494,6 +495,10 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         entry, problems = publishers.check_interest(f)
         if not problems:
             store.record_publisher_interest(entry, _ua(request))
+            # Railway's logs are private to the project; this line is how the channel learns of a sign-up.
+            logging.getLogger("placard.publishers").warning(
+                "PUBLISHER_INTEREST %s", json.dumps({**{k: entry[k] for k in ("server_url", "email", "volume", "note")},
+                                                    "test": publishers.is_own_test(entry)}))
         keep = {k: entry[k] for k in ("server_url", "email", "volume", "note")} if problems else {}
         return HTMLResponse(pages.publishers_page(settings, pages.publishers_result(problems), keep),
                             status_code=400 if problems else 200)

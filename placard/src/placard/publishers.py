@@ -57,3 +57,12 @@ ICON_32 = _png(32, (11, 13, 16), (245, 184, 61))
 ICON_180 = _png(180, (11, 13, 16), (245, 184, 61))
 ICON_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" '
             'fill="#0b0d10"/><rect x="8" y="8" width="16" height="16" rx="3" fill="#f5b83d"/></svg>')
+
+
+# Overtad's own site. A sign-up naming it is our own live check of the form, kept but never counted.
+OWN_HOSTS = {"overtad.com", "www.overtad.com"}
+
+
+def is_own_test(entry: dict) -> bool:
+    from urllib.parse import urlparse
+    return (urlparse(str(entry.get("server_url", ""))).hostname or "").lower() in OWN_HOSTS

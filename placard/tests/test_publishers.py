@@ -53,3 +53,16 @@ def test_house_ad_for_servers_points_to_publishers_and_icons_exist():
         r = c.get(path)
         assert r.status_code == 200 and r.headers["content-type"].startswith(media)
     assert c.get("/favicon.ico").content.startswith(b"\x89PNG")
+
+
+def test_own_site_signup_is_kept_as_a_test_and_logged_but_not_counted(caplog):
+    import logging
+    c, store = make()
+    with caplog.at_level(logging.WARNING, logger="placard.publishers"):
+        r = c.post("/publishers", data={"server_url": "https://overtad.com/mcp", "email": "x@example.com",
+                                        "volume": "not sure", "note": "live check"})
+    assert r.status_code == 200
+    assert store.publisher_interest()[-1]["test"] is True
+    assert any("PUBLISHER_INTEREST" in m and '"test": true' in m for m in caplog.messages)
+    today = store.public_daily(1)[0]
+    assert today["publisher_interest"] == 0

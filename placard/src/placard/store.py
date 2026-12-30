@@ -185,7 +185,9 @@ class Store:
 
     def record_publisher_interest(self, entry: dict, user_agent: str = "") -> None:
         """A server owner asked to hear about showing Overtad ads. The contact stays private (admin only)."""
-        self._record({"type": "publisher_interest", "ts": _now(), **entry, "agent": agent_class(user_agent)})
+        from .publishers import is_own_test
+        self._record({"type": "publisher_interest", "ts": _now(), **entry, "agent": agent_class(user_agent),
+                      "test": is_own_test(entry)})
 
     def publisher_interest(self) -> list[dict]:
         return [e for e in self.events if e["type"] == "publisher_interest"]
@@ -347,7 +349,8 @@ class Store:
             elif t == "attempt_failed":
                 r["failed"][f"{e.get('step')}: {e.get('reason')}"] += 1
             elif t == "publisher_interest":
-                r["publisher_interest"] += 1
+                if not e.get("test"):
+                    r["publisher_interest"] += 1
             elif t == "not_found":
                 r["not_found"][e["path"]] += 1
             elif t == "booking_created":

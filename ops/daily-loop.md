@@ -58,6 +58,24 @@ Closed routes, not to plan around: cold or promotional email or messages, public
 listings, pull requests or accounts on other sites, paid listings or ads, new terms. If one of these is
 clearly the best next move, name it once in the report with what it would gain.
 
+## When a server owner signs up on /publishers
+
+The public daily stats show only the count (`publisher_interest`); the address never appears there.
+Each sign-up also writes one private line to the service's Railway logs, `PUBLISHER_INTEREST {json}`, with
+the server address, email, volume and note. Sign-ups naming overtad.com are our own checks of the form:
+they carry `"test": true` and are never counted.
+
+1. **Who sees it:** the daily run. When `publisher_interest` rises, say so in the daily note (count and
+   volume band only, no address or email) and add a line starting "Ship request: publisher sign-up" so the
+   channel starts a thread.
+2. **Who reads the contact:** that thread, from the Railway logs (Railway connector, search the service's
+   logs for `PUBLISHER_INTEREST`), or the admin metrics view. Never copy the email into the daily note,
+   memory, a page or a commit.
+3. **Who answers, and what we owe:** the page and the thank-you say we write when publisher terms exist,
+   and that nothing is agreed. So nothing is owed until the owner (Samuel) agrees terms. Don't draft a reply
+   unless the sign-up asks a question or gives a volume over 10,000 a month; then the thread drafts one short
+   reply from clouvelai@gmail.com for his Send, and never sends it itself.
+
 ## Plan milestones to check (revised Dec 30)
 
 Report where each stands in the daily note, and flag a miss on its date.
