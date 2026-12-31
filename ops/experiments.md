@@ -2,6 +2,28 @@
 
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
+## 2026-12-31: Rate card shows who was shown ads in the last 7 days; only we can run ads for our own site (v0.8.5)
+- Why: item 3 of the "Agents as advertisers" queue. An agent could see prices but not who the ads reach. Item 2 waits,
+  since nobody has booked.
+- Change: the rate card, on the web and over MCP, gains `audience`: ads shown in the last 7 days by placement, in total,
+  by kind (`crawlers`, `ai_agents`, `browsers`, `scripts`, `unknown`) and by agent class, plus views, clicks and click rate
+  of Overtad's own ads. Its note says that classes come from the User-Agent, crawlers and some of our own checks are
+  included, and past counts promise nothing.
+- Added to the daily run's spec: the grouping by kind, because class names such as `meta` or `amazon` don't say they are
+  crawlers.
+- Fixed: clicks on a booked ad could count as clicks on our own ads, because a repeat showing loses its booking id. That
+  baseline is also used in booking results.
+- Gap closed: a trial or booking whose link was on overtad.com counted as our own check, whoever sent it. A stranger could
+  run any text the policy allows with no limits, unseen in `/api/v1/ads/live`. Such links are now refused for everyone
+  unless the request carries the admin token. `/api/v1/ads/live` now lists every ad that can serve, ours marked `ours`.
+  Our own checks also stay out of the public revenue and paid counts.
+- Not misused as far as the logs show: from Dec 30 18:00 UTC to Dec 31 19:23 UTC there was one booking form sent (ours) and no
+  booking API call, and no `TRIAL_STARTED` line since that line was added in 0.8.2. `bk_c74c399b0ee8` is ours: our own
+  browser sent the form at 18:45:09 UTC on Dec 30 and its results were read six seconds later.
+- Target: `trial_bookings`, 0 so far.
+- Expected: few agents read the rate card (4 calls a day), so expect little from this alone.
+- Result: judge on the next daily runs (first full day Jan 1).
+
 ## 2026-12-30: Agents hear about the free first ad when they connect over MCP (v0.8.4)
 - Why: item 1 of the "Agents as advertisers" queue. An agent that connected learned that Overtad sells ad space, but not
   that a first ad is free, unless it read the `book_ad` tool closely.
@@ -16,6 +38,7 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
   card is unchanged; the home page loads and no outside ads are live. The text sent on connecting was tested only
   locally, because this session can't POST to overtad.com. It is built from the same function as the live description.
 - Result: judge on the next daily runs (first full day Dec 31).
+- Dec 31 (partial, about 19:20 UTC): keep. 0 trials so far on its first day.
 
 
 ## 2026-12-30: Agents can try an ad free, read what it did, and buy again in one call (v0.8.0)

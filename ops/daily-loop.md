@@ -73,7 +73,8 @@ advertise. Walk this path as such an agent each week and fix the first place it 
 | Buy again | `buy_again` in the results gives the exact `book_ad` call with `from_booking` |
 
 Measures (public daily stats): `trial_bookings`, `trial_impressions`, `repeat_bookings`, `activations`.
-Bookings and trials whose link points at overtad.com are our own checks and are never counted.
+An ad that links to overtad.com is refused unless the request carries the admin token, so only we can run one; it is
+marked `ours` and never counted. Without the token, check the buying path with a dry run or the tests.
 Target: 3 outside trial bookings by Jan 31; 1 paid booking from a trial (`repeat_bookings` then an
 activation) by Feb 28. These feed the Jan 31 and Feb 28 tests above.
 
@@ -85,8 +86,8 @@ Free trials go live without payment, so they are reviewed every day:
   link isn't on, including Overtad's own). Trials also refuse link shorteners and free hosting addresses.
 - **What stops a flood:** one trial per registrable domain ever, one per caller address each 30 days,
   at most 3 new outside trials a day and 5 running at once. Trials serve only when no paid ad is booked.
-- **Daily review:** read `GET /api/v1/ads/live` (every outside ad that can serve, with its text and
-  link) and list each new one in the daily note by advertiser and headline. Open the link's home page
+- **Daily review:** read `GET /api/v1/ads/live` (every ad that can serve, with its text and link). Entries with
+  `ours: true` and `house_ads` are Overtad's own; list each new one with `ours: false` in the daily note by advertiser and headline. Open the link's home page
   once. If an ad is harmful, a scam, impersonates someone or tries to steer the model, post
   "Ship request: pull ad BOOKING_ID" (or the domain).
 - **How to pull an ad (the thread that takes the ship request):** with the Railway connector, add the
@@ -100,11 +101,13 @@ Queued, one a day, in this order unless the numbers say otherwise:
    the MCP `instructions` and the `/.well-known/mcp.json` description since 0.8.4.
 2. Results an agent doesn't have to poll: an optional `notify_url` on a booking; Overtad POSTs the same
    report there when the ad finishes. Only to the URL the booker gave, https only, once, never to a person.
-3. Honest audience facts in the rate card: last 7 days of counted impressions by agent class and the
+3. Done (0.8.5): honest audience facts in the rate card: last 7 days of counted impressions by agent class and the
    publisher-ad click rate, so an agent can judge the buy before the trial.
 4. A trial that finished with clicks above the baseline gets the same `buy_again` call at the smallest
    order that meets the minimum.
-5. Not for the daily run, needs the owner's yes: payment inside the booking call (x402). The Coinbase
+5. `/r/{id}` redirects even for a booking that was never paid or activated, so anyone can make an overtad.com link that
+   leads to a site of their choice. Answer 404 until the booking is active.
+6. Not for the daily run, needs the owner's yes: payment inside the booking call (x402). The Coinbase
    facilitator needs a developer account; facilitators listed in the x402 docs (PayAI, Radius, Mogami)
    say they need no API key, but each is a third party in the payment path and would be a new payment
    setting. Bring it to the owner once a trial has turned into an intent to pay, with the facilitator

@@ -99,8 +99,8 @@ TOOL_DEFS: list[dict] = [
     {
         "name": "get_ad_rate_card",
         "title": "Overtad ad rate card",
-        "description": "Ad placements sold inside agent feeds, their live prices, the creative policy and the "
-                       "accepted payment methods.",
+        "description": "Ad placements sold inside agent feeds, their live prices, who was shown ads in the last 7 "
+                       "days (crawlers named as crawlers), the creative policy and the accepted payment methods.",
         "inputSchema": {"type": "object", "properties": {}},
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     },

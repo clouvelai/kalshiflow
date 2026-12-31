@@ -15,6 +15,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
+from .ads import PLACEMENTS
 from .events import RELEASES
 from .mcp import TOOL_NAMES
 
@@ -76,6 +77,17 @@ def agent_class(user_agent: str) -> str:
         if needle in ua:
             return name
     return "other"
+
+
+def audience_kind(cls: str) -> str:
+    """Plain grouping of an agent class, so a crawler is never mistaken for an agent acting for someone."""
+    if cls in ("openai-agent", "anthropic-agent", "perplexity-agent", "mcp-client"):
+        return "ai_agents"
+    if cls == "browser":
+        return "browsers"
+    if cls == "script":
+        return "scripts"
+    return "unknown" if cls == "other" else "crawlers"
 
 
 def path_group(path: str) -> str:
@@ -306,17 +318,50 @@ class Store:
 
     def house_click_rate(self, since: float) -> dict:
         """Clicks per counted impression on the publisher's own ads since a time: the baseline to compare with."""
-        house_ids = {e["ad_id"] for e in self.events if e["type"] == "impression" and not e.get("booking_id")}
+        # A repeat showing of a booked ad has no booking id either, so ads that belong to a booking are left out.
+        house_ids = {e["ad_id"] for e in self.events if e["type"] == "impression" and not e.get("booking_id")
+                     and e["ad_id"] not in self.bookings}
         imps = sum(1 for e in self.events if e["type"] == "impression" and e["ts"] >= since
                    and not e.get("booking_id") and not e.get("duplicate"))
         clicks = sum(1 for e in self.events if e["type"] == "click" and e["ts"] >= since and e["ad_id"] in house_ids)
         return {"impressions": imps, "clicks": clicks, "click_rate": round(clicks / imps, 4) if imps else None}
 
+    def audience(self, days: int = 7) -> dict:
+        """Who was shown ads lately, by placement: past counts for a buyer to judge by, never a forecast."""
+        now = _now()
+        since = now - days * 86400
+        by_class: dict[str, Counter] = {pid: Counter() for pid in PLACEMENTS}
+        for e in self.events:
+            if e["type"] == "impression" and e["ts"] >= since and not e.get("duplicate") \
+                    and e["placement_id"] in by_class:
+                by_class[e["placement_id"]][e.get("agent", "other")] += 1
+
+        def kinds(counts: Counter) -> dict:
+            out: Counter = Counter()
+            for cls, n in counts.items():
+                out[audience_kind(cls)] += n
+            return dict(out.most_common())
+
+        return {
+            "days": days,
+            "from": datetime.fromtimestamp(since, tz=timezone.utc).isoformat(timespec="seconds"),
+            "to": datetime.fromtimestamp(now, tz=timezone.utc).isoformat(timespec="seconds"),
+            "impressions": {pid: {"total": sum(c.values()), "by_kind": kinds(c), "by_agent": dict(c.most_common())}
+                            for pid, c in by_class.items()},
+            "publisher_ads": {"what": "Overtad's own ads over the same days, all placements", **self.house_click_rate(since)},
+            "note": "Counts of ads already shown, most of them Overtad's own; not a promise of future volume or "
+                    "results. Classes come from the User-Agent each caller sends, which nobody verifies. Crawlers "
+                    "are included, and so are some of Overtad's own checks of the site. A caller that says it is a "
+                    "browser may be a program, and crawlers follow ad links too, so clicks are not all from people. "
+                    "Repeat calls within a minute are counted once.",
+        }
+
     def public_stats(self) -> dict:
         reqs = [e for e in self.events if e["type"] == "request"]
         imps = [e for e in self.events if e["type"] == "impression" and not e.get("duplicate")]
-        paid = [e for e in imps if e.get("booking_id") and not e.get("trial")]
-        revenue = sum(b["total_usd"] for b in self.bookings.values() if b["status"] == "active")
+        paid = [e for e in imps if e.get("booking_id") and not e.get("trial")
+                and not self.bookings.get(e["booking_id"], {}).get("test")]
+        revenue = sum(b["total_usd"] for b in self.bookings.values() if b["status"] == "active" and not b.get("test"))
         return {
             "agent_requests": len(reqs),
             "distinct_agents": len({e["key"] for e in reqs}),
@@ -365,7 +410,7 @@ class Store:
                     if e.get("booking_id") and e.get("trial"):
                         if not self.bookings.get(e["booking_id"], {}).get("test"):
                             r["trial_impressions"] += 1
-                    elif e.get("booking_id"):
+                    elif e.get("booking_id") and not self.bookings.get(e["booking_id"], {}).get("test"):
                         r["paid_impressions"] += 1
             elif t == "page_view":
                 r["page_views"] += 1

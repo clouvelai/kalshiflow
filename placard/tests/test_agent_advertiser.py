@@ -1,5 +1,5 @@
 """An agent advertising for its owner: free trial, readable results, buy again in one call."""
-from test_app import make
+from test_app import auth, make
 
 AD = {"advertiser": "Tidewater Data", "headline": "Intraday rates data for agents", "url": "https://tidewater.example.org"}
 
@@ -49,9 +49,12 @@ def test_results_read_like_a_report_and_rebuy_is_one_call():
     assert bad.status_code == 404
 
 
+OURS = {"advertiser": "Overtad", "headline": "Try a free first ad", "url": "https://overtad.com/advertise"}
+
+
 def test_own_site_trial_is_a_test_and_never_counted():
     c, store = make()
-    r = c.post("/api/v1/bookings", json={"trial": True, "creative": {**AD, "url": "https://overtad.com/advertise"}})
+    r = c.post("/api/v1/bookings", json={"trial": True, "creative": OURS}, headers=auth())
     assert r.status_code == 201 and r.json()["test"] is True
     assert store.public_daily(1)[0]["trial_bookings"] == 0
 
@@ -70,7 +73,7 @@ def test_trial_over_mcp_and_from_the_web_form():
 
 def test_own_site_trial_impressions_are_not_counted():
     c, store = make()
-    c.post("/api/v1/bookings", json={"trial": True, "creative": {**AD, "url": "https://overtad.com/advertise"}})
+    c.post("/api/v1/bookings", json={"trial": True, "creative": OURS}, headers=auth())
     assert c.get("/api/v1/events").json()["sponsored"]["trial"] is True
     assert store.public_daily(1)[0]["trial_impressions"] == 0
 
@@ -123,10 +126,40 @@ def test_advertise_page_shows_trial_results_and_rebuy_calls_and_live_ads_are_lis
     assert '&quot;trial&quot;:true' in page and "from_booking" in page and "buy_again" in page
     assert "get_booking" in page and "Free trial by API or MCP" in page
     c.post("/api/v1/bookings", json={"trial": True, "creative": AD})
-    c.post("/api/v1/bookings", json={"trial": True, "creative": {**AD, "url": "https://overtad.com/x"}},
-           headers={"X-Forwarded-For": "192.0.2.77"})
-    live = c.get("/api/v1/ads/live").json()["ads"]
-    assert [a["advertiser"] for a in live] == ["Tidewater Data"] and live[0]["trial"] is True
+    c.post("/api/v1/bookings", json={"trial": True, "creative": OURS}, headers=auth())
+    live = c.get("/api/v1/ads/live").json()
+    assert [(a["advertiser"], a["ours"], a["trial"]) for a in live["ads"]] == [
+        ("Tidewater Data", False, True), ("Overtad", True, True)]
+    assert {h["id"] for h in live["house_ads"]} == {"house-advertise", "house-spec"}
+    assert all(h["ours"] for h in live["house_ads"])
+
+
+def test_a_stranger_cannot_link_to_overtad_to_dodge_the_limits_or_the_review_list():
+    c, store = make()
+    urls = ["https://overtad.com/", "https://www.overtad.com/x", "https://OVERTAD.com/r/bk_abc",
+            "https://sub.overtad.com/x", " https://overtad.com/x", "https://placard.test/x"]
+    for i, url in enumerate(urls):
+        cr = {**AD, "headline": "Any text they like", "url": url}
+        hdr = {"X-Forwarded-For": f"198.51.100.{i}", "Authorization": "Bearer wrong"}
+        for extra in ({"trial": True}, {"placement_id": "sponsored-result", "quantity": 5}):
+            assert c.post("/api/v1/bookings", json={**extra, "creative": cr}, headers=hdr).status_code == 422, url
+        res = c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": "book_ad", "arguments": {"trial": True, "creative": cr}}}, headers=hdr).json()["result"]
+        assert res["isError"] is True
+        assert c.post("/advertise", data={"action": "trial", **cr}, headers=hdr).status_code == 400
+    assert store.bookings == {}
+    assert c.get("/api/v1/ads/live").json()["ads"] == []
+
+
+def test_our_own_checks_stay_out_of_revenue_and_paid_counts():
+    c, store = make()
+    out = c.post("/api/v1/bookings", json={"placement_id": "sponsored-result", "quantity": 5, "creative": OURS},
+                 headers=auth()).json()
+    store.activate_booking(out["booking_id"], "check")
+    c.get("/api/v1/events")
+    stats, day = c.get("/api/v1/stats").json(), store.public_daily(1)[0]
+    assert stats["booked_revenue_usd"] == 0 and stats["paid_ads_served"] == 0 and stats["active_bookings"] == 0
+    assert day["paid_impressions"] == 0 and day["bookings"] == 0 and day["revenue_usd"] == 0
 
 
 def test_agents_hear_about_the_free_trial_on_connecting_only_while_trials_are_open():
