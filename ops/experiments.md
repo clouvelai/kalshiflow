@@ -22,6 +22,10 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
   browser sent the form at 18:45:09 UTC on Dec 30 and its results were read six seconds later.
 - Target: `trial_bookings`, 0 so far.
 - Expected: few agents read the rate card (4 calls a day), so expect little from this alone.
+- Live checks on Dec 31: build 87bd883. `/health` shows 0.8.5; the rate card shows the figures with their note, and the
+  7-day total (2,150) fits the public daily stats; the MCP manifest carries the new tool description; the home page loads;
+  `/api/v1/ads/live` lists only our own trial and house ads. Not tried live: the MCP rate card call, and the refusal of
+  overtad.com links (a refused try would add to the public counts). Both are tested locally.
 - Result: judge on the next daily runs (first full day Jan 1).
 
 ## 2026-12-30: Agents hear about the free first ad when they connect over MCP (v0.8.4)
