@@ -1,0 +1,67 @@
+{
+  "base": "https://overtad.com",
+  "checks": {
+    "health": {
+      "commit": "87bd883",
+      "status": "healthy",
+      "version": "0.8.5"
+    }
+  },
+  "daily": [
+    {
+      "activations": 0,
+      "ai_page_views": 106,
+      "bookings": 0,
+      "browser_clicks": 4,
+      "clicks": 5,
+      "day": "2026-12-31",
+      "impressions": 284,
+      "mcp_calls": {
+        "get_ad_rate_card": 5,
+        "get_booking": 1,
+        "get_latest_economic_data": 1,
+        "get_upcoming_events": 5,
+        "initialize": 463,
+        "quote_ad": 1,
+        "unknown_tool": 3
+      },
+      "mcp_requests": 479,
+      "page_views": 599,
+      "publisher_interest": 0,
+      "quotes": 0,
+      "requests": 494,
+      "revenue_usd": 0.0,
+      "trial_bookings": 0
+    },
+    {
+      "activations": 0,
+      "ai_page_views": 43,
+      "bookings": 0,
+      "browser_clicks": 3,
+      "clicks": 3,
+      "day": "2027-01-01",
+      "impressions": 199,
+      "mcp_calls": {
+        "get_ad_rate_card": 3,
+        "get_upcoming_events": 6,
+        "initialize": 412,
+        "quote_ad": 2,
+        "unknown_tool": 1
+      },
+      "mcp_requests": 424,
+      "page_views": 434,
+      "partial": true,
+      "publisher_interest": 0,
+      "publisher_test_ads": 1,
+      "quotes": 0,
+      "requests": 445,
+      "revenue_usd": 0.0,
+      "trial_bookings": 0
+    }
+  ],
+  "failures": [
+    "The daily run did not check structured data or page speed."
+  ],
+  "note": "Numbers as read by the daily run; Jan 1 is partial, at about 19:20 UTC. Health is from before the v0.8.6 deploy. The daily run also found the sitemap (99 URLs), robots.txt, feed and rate card fine, and no outside ads live.",
+  "taken_at": "2027-01-01"
+}

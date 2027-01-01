@@ -36,7 +36,7 @@ uv run pytest
 | `POST /api/v1/bookings/{id}/payment` | Submit a USDC-on-Base transaction hash; verified on-chain, then the booking activates |
 | `GET /api/v1/bookings/{id}?token=` | Delivery report |
 | `POST /api/v1/impressions/{id}/rendered` | Agent says it showed the ad |
-| `GET /r/{ad_id}` | Tracked click redirect (known ads only) |
+| `GET /r/{ad_id}` | Tracked click redirect (active ads and our own; unpaid or pulled ads answer 404) |
 | `GET /api/v1/stats` | Public totals |
 | `GET /api/v1/stats/daily` | Public daily aggregates: page views and feed requests by agent class, ads, funnel, revenue |
 | `GET /api/v1/admin/metrics` | Daily metrics for the daily loop (Bearer admin token) |

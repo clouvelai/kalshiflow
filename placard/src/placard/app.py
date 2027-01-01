@@ -25,7 +25,7 @@ from .config import Settings, load_settings
 from .store import Store
 
 API = "/api/v1"
-VERSION = "0.8.5"  # bump on each release; /health reports it with the deployed commit
+VERSION = "0.8.6"  # bump on each release; /health reports it with the deployed commit
 
 
 import contextvars
@@ -507,9 +507,13 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
         return JSONResponse({"recorded": ok}, status_code=200 if ok else 404)
 
     async def click(request: Request) -> Response:
+        """Redirect only for ads that were cleared to run: anyone can create an unpaid booking, and a pulled
+        ad must stop working, so neither may turn an overtad.com link into a link to a site of their choice."""
         ad_id = request.path_params["ad_id"]
-        if ad_id in store.bookings:
-            dest = store.bookings[ad_id]["creative"]["url"]
+        b = store.bookings.get(ad_id)
+        # Ads that used up their impressions stay "active", so links already handed out keep working.
+        if b and b["status"] == "active" and not is_blocked(b):
+            dest = b["creative"]["url"]
         elif ad_id in house_by_id:
             dest = house_by_id[ad_id]["url"]
         else:

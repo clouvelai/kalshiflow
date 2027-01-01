@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, change, the metric it targets, expected effect, result next day.
 
+## 2027-01-01: Ad links work only for ads that are cleared to run (v0.8.6)
+- Why: item 5 of the "Agents as advertisers" queue. Anyone could create an unpaid booking and get a working overtad.com
+  link to a site of their choice, and the link of a pulled ad kept redirecting. Item 2 waits, since nobody has booked.
+- Change: `/r/{id}` redirects for a booking only when it is active and not blocked. Otherwise it answers the same 404 as an
+  unknown id and counts no click. Ads that have used up their impressions stay active, so their links keep working.
+- Target: none of the traffic numbers; this protects trust in overtad.com links.
+- Expected: no change in clicks. An advertiser who opens the link in an unpaid booking's preview now gets a 404.
+- Result: judge on the next daily runs (clicks should hold steady).
+
 ## 2026-12-31: Rate card shows who was shown ads in the last 7 days; only we can run ads for our own site (v0.8.5)
 - Why: item 3 of the "Agents as advertisers" queue. An agent could see prices but not who the ads reach. Item 2 waits,
   since nobody has booked.
@@ -27,6 +36,8 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
   `/api/v1/ads/live` lists only our own trial and house ads. Not tried live: the MCP rate card call, and the refusal of
   overtad.com links (a refused try would add to the public counts). Both are tested locally.
 - Result: judge on the next daily runs (first full day Jan 1).
+- Jan 1 (partial, about 19:20 UTC): keep. 0 trials, too early to judge. Rate card calls over MCP: 5 on Dec 31, 3 so far
+  on Jan 1.
 
 ## 2026-12-30: Agents hear about the free first ad when they connect over MCP (v0.8.4)
 - Why: item 1 of the "Agents as advertisers" queue. An agent that connected learned that Overtad sells ad space, but not

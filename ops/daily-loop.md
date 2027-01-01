@@ -92,7 +92,7 @@ Free trials go live without payment, so they are reviewed every day:
   "Ship request: pull ad BOOKING_ID" (or the domain).
 - **How to pull an ad (the thread that takes the ship request):** with the Railway connector, add the
   booking id or domain to the variable `PLACARD_BLOCKED` (comma-separated) and redeploy by the latest
-  commit's full SHA; check `/api/v1/ads/live` no longer lists it. `PLACARD_TRIALS_OPEN=false` stops new
+  commit's full SHA; check `/api/v1/ads/live` no longer lists it and its `/r/` link answers 404. `PLACARD_TRIALS_OPEN=false` stops new
   trials entirely. Each new trial also writes a private `TRIAL_STARTED` line to the Railway logs.
   Tightening the policy (more blocked patterns) is allowed; loosening it is the owner's call.
 
@@ -105,8 +105,8 @@ Queued, one a day, in this order unless the numbers say otherwise:
    publisher-ad click rate, so an agent can judge the buy before the trial.
 4. A trial that finished with clicks above the baseline gets the same `buy_again` call at the smallest
    order that meets the minimum.
-5. `/r/{id}` redirects even for a booking that was never paid or activated, so anyone can make an overtad.com link that
-   leads to a site of their choice. Answer 404 until the booking is active.
+5. Done (0.8.6): `/r/{id}` answers 404 unless the booking is active and not blocked, so an unpaid booking or a pulled ad
+   can't use an overtad.com link to lead anywhere.
 6. Not for the daily run, needs the owner's yes: payment inside the booking call (x402). The Coinbase
    facilitator needs a developer account; facilitators listed in the x402 docs (PayAI, Radius, Mogami)
    say they need no API key, but each is a third party in the payment path and would be a new payment
