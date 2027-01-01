@@ -9,6 +9,10 @@ Newest first. Each entry: date, change, the metric it targets, expected effect, 
   unknown id and counts no click. Ads that have used up their impressions stay active, so their links keep working.
 - Target: none of the traffic numbers; this protects trust in overtad.com links.
 - Expected: no change in clicks. An advertiser who opens the link in an unpaid booking's preview now gets a 404.
+- Live checks on Jan 1: build efca110. `/health` shows 0.8.6; the home page loads; `/r/house-spec` and our own running trial
+  (`bk_c74c399b0ee8`) still redirect; a made-up id shows `unknown ad` (the browser doesn't show the status code). Those checks
+  added 2 browser clicks to Jan 1's count. Not tried live: an unpaid or a pulled booking, which would need a real booking
+  or a blocked ad. Both are tested locally.
 - Result: judge on the next daily runs (clicks should hold steady).
 
 ## 2026-12-31: Rate card shows who was shown ads in the last 7 days; only we can run ads for our own site (v0.8.5)
